@@ -43,6 +43,7 @@ EXCEL_MAX_COLS = 16_384
 EXCEL_MAX_CELL_CHARS = 32_767
 MAX_PASSWORD_ATTEMPTS = 3
 MAX_PAGES = 20_000
+MAX_AUTO_OCR_RETRIES = 10      # per file; "Try again" (thorough) has no limit
 MAX_PAGE_CONTENT = 25_000_000   # bytes of drawing commands before a page uses fast text mode
 TEMP_PREFIX = ".~pdf2excel-"
 
@@ -84,6 +85,25 @@ class Report:
     tables: int = 0
     entries: List[LogEntry] = field(default_factory=list)
     methods: dict = field(default_factory=dict)  # page number -> method
+    page_quality: dict = field(default_factory=dict)  # page number -> quality.PageQuality
+    file_flags: list = field(default_factory=list)    # [(grade, reason)] for the whole file
+    ocr_retries: int = 0                               # automatic OCR re-reads used so far
+
+    def flag(self, grade: str, reason: str) -> None:
+        self.file_flags.append((grade, reason))
+
+    @property
+    def grade(self) -> str:
+        from .quality import worst
+        return worst([q.grade for q in self.page_quality.values()] + [g for g, _ in self.file_flags])
+
+    def review_points(self) -> List[str]:
+        """Everything a reviewer should look at, most serious first."""
+        from .quality import RANK
+        items = [(RANK[g], r) for g, r in self.file_flags if RANK[g] > 0]
+        for pno, q in sorted(self.page_quality.items()):
+            items += [(RANK[q.grade], f"Page {pno}: {r}") for r in q.reasons if RANK[q.grade] > 0]
+        return [r for _, r in sorted(items, key=lambda x: -x[0])]
 
     def add(self, level: str, message: str, page: object = "-") -> None:
         self.entries.append(LogEntry(str(page), level, message))
@@ -100,7 +120,14 @@ class Report:
         return [e for e in self.entries if e.level in ("WARNING", "ERROR")]
 
     def summary(self) -> str:
-        lines = [f"Converted {self.pages} page(s), {self.tables} table(s) -> {self.output}"]
+        from .quality import LABEL, MEANING
+        g = self.grade
+        lines = [f"{g.upper()} ({LABEL[g]}): {MEANING[g]}",
+                 f"Converted {self.pages} page(s), {self.tables} table(s) -> {self.output}"]
+        points = self.review_points()
+        if points:
+            lines.append("Check:")
+            lines += [f"  • {p}" for p in points[:15]]
         if self.fixes:
             lines.append(f"Automatically fixed {len(self.fixes)} problem(s):")
             lines += [f"  • {e.message}" for e in self.fixes]
@@ -178,6 +205,13 @@ def _repair_with_pypdf(src: Path, password: str, workdir: Path) -> Path:
 
 def _repair_with_pdfium(src: Path, password: str, workdir: Path) -> Path:
     import pypdfium2 as pdfium
+    from .salvage import PDFIUM_LOCK
+
+    with PDFIUM_LOCK:
+        return _repair_with_pdfium_unlocked(pdfium, src, password, workdir)
+
+
+def _repair_with_pdfium_unlocked(pdfium, src: Path, password: str, workdir: Path) -> Path:
 
     doc = pdfium.PdfDocument(str(src), password=password or None)
     out = workdir / "repaired_pdfium.pdf"
@@ -333,6 +367,8 @@ def open_document(
             fixed = fn(path, pw, workdir)
             pdf = _open_pdf(fixed, "")
             report.add("FIXED", f"Damaged PDF repaired: {description}.")
+            report.flag("yellow", "The PDF was damaged and had to be repaired: check that no "
+                                  "pages or rows are missing at the end.")
             return pdf, ""
         except Exception as exc:  # noqa: BLE001
             errors.append(f"{fn.__name__}: {exc}")
@@ -377,7 +413,7 @@ def to_number(text: str):
     return int(value) if value.is_integer() and "." not in num else value
 
 
-def clean_cell(value, convert_numbers: bool = True):
+def clean_cell(value, convert_numbers: bool = False):
     if value is None:
         return None
     if not isinstance(value, str):
@@ -395,7 +431,7 @@ def clean_cell(value, convert_numbers: bool = True):
     return value
 
 
-def clean_table(table: Sequence[Sequence[object]], convert_numbers: bool = True) -> Table:
+def clean_table(table: Sequence[Sequence[object]], convert_numbers: bool = False) -> Table:
     rows = [[clean_cell(c, convert_numbers) for c in (row or [])] for row in (table or [])]
     rows = [r for r in rows if any(c is not None for c in r)]
     if not rows:
@@ -421,13 +457,8 @@ def _good_table(t: Table) -> bool:
     return len(t) >= 2 and max((len(r) for r in t), default=0) >= 2
 
 
-def strat_ruled_tables(page) -> Optional[List[Block]]:
-    """Tables drawn with lines, plus any text outside them, in reading order."""
-    found = page.find_tables({"vertical_strategy": "lines", "horizontal_strategy": "lines"})
-    tables = [(t.bbox, clean_table(t.extract())) for t in found]
-    tables = [(b, t) for b, t in tables if _good_table(t)]
-    if not tables:
-        return None
+def _tables_plus_text(page, tables) -> List[Block]:
+    """Tables plus every line of text outside them, in reading order."""
     blocks = [Block(b[1], t, True) for b, t in tables]
     rest = page
     for bbox, _ in tables:
@@ -442,23 +473,27 @@ def strat_ruled_tables(page) -> Optional[List[Block]]:
     return sorted(blocks, key=lambda b: b.top)
 
 
+def strat_ruled_tables(page) -> Optional[List[Block]]:
+    """Tables drawn with lines, plus any text outside them, in reading order."""
+    found = page.find_tables({"vertical_strategy": "lines", "horizontal_strategy": "lines"})
+    tables = [(t.bbox, clean_table(t.extract())) for t in found]
+    tables = [(b, t) for b, t in tables if _good_table(t)]
+    return _tables_plus_text(page, tables) if tables else None
+
+
 def strat_aligned_tables(page) -> Optional[List[Block]]:
-    """Tables without lines: columns inferred from text alignment."""
+    """Tables without lines (columns inferred from text alignment), plus surrounding text."""
     settings = {"vertical_strategy": "text", "horizontal_strategy": "text",
                 "min_words_vertical": 3, "min_words_horizontal": 1}
-    found = page.find_tables(settings)
-    blocks = []
-    for t in found:
-        rows = clean_table(t.extract())
-        if _good_table(rows):
-            blocks.append(Block(t.bbox[1], rows, True))
-    if not blocks:
+    tables = [(t.bbox, clean_table(t.extract())) for t in page.find_tables(settings)]
+    tables = [(b, t) for b, t in tables if _good_table(t)]
+    if not tables:
         return None
     # Reject degenerate results where most rows have only one filled cell.
-    filled = [sum(c is not None for c in r) for b in blocks for r in b.rows]
+    filled = [sum(c is not None for c in r) for _, t in tables for r in t]
     if sum(1 for f in filled if f >= 2) < max(2, len(filled) // 3):
         return None
-    return blocks
+    return _tables_plus_text(page, tables)
 
 
 def _split_layout_lines(lines: Iterable[str]) -> Table:
@@ -497,36 +532,74 @@ def find_tesseract() -> Optional[str]:
     return next((c for c in candidates if os.path.isfile(c)), None)
 
 
-def ocr_page(pdf_path: Path, page_index: int, password: str, workdir: Path) -> Optional[List[Block]]:
+def _rows_from_tesseract_tsv(tsv: str):
+    """Rebuild rows/columns from Tesseract word boxes; returns (rows, mean confidence)."""
+    lines: dict = {}
+    confs, weights = [], []
+    for raw in tsv.splitlines()[1:]:
+        f = raw.split("\t")
+        if len(f) < 12 or not f[11].strip():
+            continue
+        try:
+            conf = float(f[10])
+            left, width, height = int(f[6]), int(f[8]), int(f[9])
+        except ValueError:
+            continue
+        if conf < 0:
+            continue
+        key = (int(f[2]), int(f[3]), int(f[4]))
+        lines.setdefault(key, []).append((left, left + width, height, f[11].strip()))
+        confs.append(conf * len(f[11].strip()))
+        weights.append(len(f[11].strip()))
+    rows = []
+    for key in sorted(lines):
+        words = sorted(lines[key])
+        gap_limit = sorted(h for *_, h, _ in words)[len(words) // 2] * 1.2
+        cells, cur, prev_right = [], [], None
+        for left, right, _h, text in words:
+            if prev_right is not None and left - prev_right > gap_limit:
+                cells.append(" ".join(cur)); cur = []
+            cur.append(text)
+            prev_right = right
+        cells.append(" ".join(cur))
+        rows.append(cells)
+    conf = sum(confs) / sum(weights) if weights else 0.0
+    return clean_table(rows), conf
+
+
+def ocr_page(pdf_path: Path, page_index: int, password: str, workdir: Path, dpi: int = 300):
+    """Returns (blocks, confidence 0-100) or (None, None) when OCR is unavailable."""
     exe = find_tesseract()
     if not exe:
-        return None
+        return None, None
     import pypdfium2 as pdfium
+    from .salvage import PDFIUM_LOCK
 
-    doc = pdfium.PdfDocument(str(pdf_path), password=password or None)
-    try:
-        for scale in (300 / 72, 200 / 72, 150 / 72):  # lower DPI if memory runs out
-            try:
-                img = doc[page_index].render(scale=scale).to_pil()
-                break
-            except MemoryError:
-                continue
-        else:
-            return None
-    finally:
-        doc.close()
+    with PDFIUM_LOCK:  # render under the lock; OCR itself runs outside it
+        doc = pdfium.PdfDocument(str(pdf_path), password=password or None)
+        try:
+            for d in (dpi, 200, 150):  # lower DPI if memory runs out
+                try:
+                    img = doc[page_index].render(scale=d / 72).to_pil()
+                    break
+                except MemoryError:
+                    continue
+            else:
+                return None, None
+        finally:
+            doc.close()
     img_path = workdir / f"ocr_{page_index}.png"
     img.save(img_path)
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-    result = subprocess.run(
-        [exe, str(img_path), "stdout", "--psm", "6", "-c", "preserve_interword_spaces=1"],
-        capture_output=True, text=True, timeout=180, creationflags=flags,
-    )
-    img_path.unlink(missing_ok=True)
+    try:
+        result = subprocess.run([exe, str(img_path), "stdout", "--psm", "6", "tsv"],
+                                capture_output=True, text=True, timeout=100, creationflags=flags)
+    finally:
+        img_path.unlink(missing_ok=True)
     if result.returncode != 0:
         raise RuntimeError(result.stderr.strip() or "tesseract failed")
-    rows = _split_layout_lines(result.stdout.splitlines())
-    return [Block(0, rows, any(len(r) > 1 for r in rows))] if rows else None
+    rows, conf = _rows_from_tesseract_tsv(result.stdout)
+    return ([Block(0, rows, any(len(r) > 1 for r in rows))] if rows else []), conf
 
 
 def page_looks_scanned(page) -> bool:
@@ -587,6 +660,10 @@ class _SpillingSheet:
         for col, value in enumerate(values, start=1):
             if value is None:
                 continue
+            if isinstance(value, str):
+                number = to_number(value)
+                if number is not None:
+                    value = number
             cell = self.ws.cell(row=self.row, column=col, value=value)
             if isinstance(value, str) and value.startswith("="):
                 cell.data_type = "s"  # PDF text must never become a live formula
@@ -628,32 +705,67 @@ def _write_blocks(sheet: _SpillingSheet, blocks: List[Block], report: Report) ->
 
 
 def _write_log_sheet(writer: SheetWriter, report: Report) -> None:
-    from openpyxl.styles import Font, PatternFill
+    """'Quality Check' sheet: the verdict in one big coloured line, then what to
+    review, page by page grades, and the full log. Placed first when the result
+    needs review so nobody misses it."""
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from .quality import FILL, LABEL, MEANING, TAB
 
-    ws = writer.wb.create_sheet(writer.unique_name("Conversion Log"))
-    ws.append(["Source", str(report.source)])
+    g = report.grade
+    ws = writer.wb.create_sheet(writer.unique_name("Quality Check"))
+    ws.sheet_properties.tabColor = TAB[g]
+    bold = Font(bold=True)
+    icon = {"green": "✔", "yellow": "⚠", "red": "✖"}
+
+    ws.append([f"{icon[g]}  {g.upper()}: {LABEL[g]}"])
+    ws["A1"].font = Font(bold=True, size=16)
+    ws.append([MEANING[g]])
+    for row in (1, 2):
+        for col in range(1, 6):
+            ws.cell(row=row, column=col).fill = PatternFill("solid", fgColor=FILL[g])
+    ws.append([])
+    ws.append(["Source", clean_cell(str(report.source))])
     ws.append(["Converted", datetime.now().strftime("%Y-%m-%d %H:%M:%S")])
-    ws.append(["Pages", report.pages])
-    ws.append(["Tables found", report.tables])
+    ws.append(["Pages", report.pages, "Tables found", report.tables])
     ws.append([])
-    ws.append(["Page", "Method used"])
-    for c in ws[ws.max_row]:
-        c.font = Font(bold=True)
-    for page, method in sorted(report.methods.items()):
-        ws.append([page, method])
-    ws.append([])
+
+    points = report.review_points()
+    if points:
+        ws.append(["What to check"])
+        ws[ws.max_row][0].font = Font(bold=True, size=13)
+        for p in points:
+            ws.append(["•", clean_cell(p)])
+        ws.append([])
+
+    if report.page_quality:
+        ws.append(["Page", "Grade", "Text matched", "Method", "Notes"])
+        for c in ws[ws.max_row]:
+            c.font = bold
+        for pno, q in sorted(report.page_quality.items()):
+            cov = f"{q.coverage:.0%}" if q.coverage is not None else "n/a"
+            ws.append([pno, LABEL[q.grade], cov, (clean_cell(q.method) or "") + (" (retried)" if q.retried else ""),
+                       clean_cell("; ".join(q.reasons)) or ""])
+            ws.cell(row=ws.max_row, column=2).fill = PatternFill("solid", fgColor=FILL[q.grade])
+        ws.append([])
+
+    ws.append(["Full log"])
+    ws[ws.max_row][0].font = Font(bold=True, size=13)
     ws.append(["Page", "Level", "Message"])
     for c in ws[ws.max_row]:
-        c.font = Font(bold=True)
-    colors = {"FIXED": "DDEBF7", "WARNING": "FFF2CC", "ERROR": "F8CBAD"}
+        c.font = bold
     for e in report.entries:
-        ws.append([e.page, e.level, clean_cell(e.message, convert_numbers=False)])
-        if e.level in colors:
-            for c in ws[ws.max_row]:
-                c.fill = PatternFill("solid", fgColor=colors[e.level])
-    ws.column_dimensions["A"].width = 14
-    ws.column_dimensions["B"].width = 22
-    ws.column_dimensions["C"].width = 100
+        ws.append([e.page, e.level, clean_cell(e.message)])
+    ws.column_dimensions["A"].width = 12
+    ws.column_dimensions["B"].width = 16
+    ws.column_dimensions["C"].width = 14
+    ws.column_dimensions["D"].width = 30
+    ws.column_dimensions["E"].width = 90
+    for row in ws.iter_rows(min_row=8):
+        for c in row:
+            c.alignment = Alignment(wrap_text=c.column >= 2 and c.column != 3, vertical="top")
+    if g != "green":
+        writer.wb.move_sheet(ws, offset=-(len(writer.wb.sheetnames) - 1))
+        writer.wb.active = 0
 
 
 def _fallback_dirs() -> List[Path]:
@@ -773,77 +885,162 @@ def _test_hooks(idx):
         os._exit(139)  # simulate a hard crash (e.g. segfault in a native library)
 
 
-def _extract_page(pdf, idx, opened_path, pw, workdir, report, strategies, ocr, skip_pages=()):
+def _reference_text(opened_path, idx, pw, page=None) -> str:
+    """The page's text as seen by a second, independent engine (PDFium)."""
+    from .salvage import pdfium_page_text
+    try:
+        return pdfium_page_text(opened_path, idx, pw)
+    except Exception:  # noqa: BLE001
+        try:
+            return page.extract_text() if page is not None else ""
+        except Exception:  # noqa: BLE001
+            return ""
+
+
+def _page_has_images(page) -> bool:
+    try:
+        return bool(page.images)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _page_has_text(page) -> bool:
+    try:
+        return bool(page.chars)
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def _record(report, pno, blocks, q):
+    report.page_quality[pno] = q
+    report.methods[pno] = q.method
+    return blocks
+
+
+def _extract_page(pdf, idx, opened_path, pw, workdir, report, strategies, ocr,
+                  skip_pages=(), thorough=False):
+    """Read one page, grade the result against an independent reading, and if
+    it is not trustworthy send it back through the other methods."""
+    from .quality import GREEN, RED, YELLOW, LABEL, PageQuality, grade_page
+
     pno = idx + 1
     if idx in skip_pages:
+        ref = _reference_text(opened_path, idx, pw)
         try:
             blocks = _fast_text_blocks(opened_path, idx, pw)
         except Exception as exc:  # noqa: BLE001
-            report.add("ERROR", f"Page skipped: it crashed the reader and fast mode failed ({exc}).", pno)
-            report.methods[pno] = "skipped"
-            return []
-        report.methods[pno] = "fast text (after crash/freeze)"
-        return blocks
+            blocks = []
+            report.add("ERROR", f"It crashed the reader and fast mode failed too ({exc}).", pno)
+        return _record(report, pno, blocks,
+                       grade_page(pno, blocks, "fast text (after crash/freeze)", ref))
     _test_hooks(idx)
     page = pdf.pages[idx]
     try:
+        ref = _reference_text(opened_path, idx, pw, page)
         size = _content_size(page, MAX_PAGE_CONTENT)
         if size > MAX_PAGE_CONTENT:
             report.add("FIXED", f"Page has an abnormally large drawing (over "
                                 f"{MAX_PAGE_CONTENT // 1_000_000} MB, possibly a 'PDF bomb'); "
                                 "read it in fast text mode to avoid freezing.", pno)
-            report.methods[pno] = "fast text (oversized page)"
             try:
-                return _fast_text_blocks(opened_path, idx, pw)
-            except Exception as exc:  # noqa: BLE001
-                report.add("ERROR", f"Fast text mode failed too ({exc}).", pno)
-                return []
-        scanned = page_looks_scanned(page)
-        if scanned and ocr:
-            try:
-                blocks = ocr_page(opened_path, idx, pw, workdir)
-            except Exception as exc:  # noqa: BLE001
-                blocks = None
-                report.add("WARNING", f"OCR failed ({exc}).", pno)
-            if blocks:
-                report.methods[pno] = "OCR"
-                report.add("FIXED", "Scanned page: text recovered with OCR.", pno)
-                return blocks
-            if find_tesseract() is None:
-                report.add("WARNING", "Page is a scanned image. Install Tesseract OCR "
-                                      "to extract its text automatically.", pno)
-        errors = []
-        for name, fn in strategies:
-            try:
-                blocks = fn(page)
-            except MemoryError:
-                errors.append(f"{name}: out of memory")
-                continue
-            except Exception as exc:  # noqa: BLE001
-                errors.append(f"{name}: {exc}")
-                log.debug("strategy %s failed on page %s", name, pno, exc_info=True)
-                continue
-            if blocks:
-                if errors:
-                    report.add("FIXED", f"Used '{name}' after: {'; '.join(errors)}", pno)
-                report.methods[pno] = name
-                return blocks
-        if errors:
-            try:  # every pdfplumber strategy failed: try PDFium on this page
                 blocks = _fast_text_blocks(opened_path, idx, pw)
             except Exception as exc:  # noqa: BLE001
-                errors.append(f"PDFium: {exc}")
+                report.add("ERROR", f"Fast text mode failed too ({exc}).", pno)
                 blocks = []
-            if blocks:
-                report.add("FIXED", "Read with the PDFium engine after: " + "; ".join(errors), pno)
-                report.methods[pno] = "PDFium text"
-                return blocks
-        report.methods[pno] = "none (empty)"
+            return _record(report, pno, blocks,
+                           grade_page(pno, blocks, "fast text (oversized page)", ref))
+
+        scanned = page_looks_scanned(page)
+        if not scanned and not ref.strip() and not _page_has_text(page):
+            q = PageQuality(page=pno, method="blank page")
+            if report.file_flags:  # the file was damaged: an empty page may be a lost page
+                q.worse(YELLOW, "Page is empty; it may have lost its content when the file was damaged.")
+            return _record(report, pno, [], q)
+        has_ocr = ocr and find_tesseract() is not None
+        attempts = []   # (quality, blocks)
+        errors = []
+
+        def consider(name, blocks, conf=None):
+            q = grade_page(pno, blocks, name, None if conf is not None else ref,
+                           ocr_confidence=conf, scanned=scanned)
+            attempts.append((q, blocks))
+            return q
+
+        def try_ocr(dpi):
+            try:
+                blocks, conf = ocr_page(opened_path, idx, pw, workdir, dpi=dpi)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"OCR: {exc}")
+                return
+            if blocks:  # an OCR pass that finds no words is not a reading
+                consider("OCR", blocks, conf)
+
+        dpi = 400 if thorough else 300
+        if scanned and has_ocr:
+            try_ocr(dpi)
+        elif scanned and find_tesseract() is None:
+            report.add("WARNING", "Page is a scanned image. Install Tesseract OCR "
+                                  "to extract its text automatically.", pno)
+
+        if not (attempts and attempts[-1][0].grade == GREEN):
+            for name, fn in strategies:
+                try:
+                    blocks = fn(page)
+                except MemoryError:
+                    errors.append(f"{name}: out of memory")
+                    continue
+                except Exception as exc:  # noqa: BLE001
+                    errors.append(f"{name}: {exc}")
+                    log.debug("strategy %s failed on page %s", name, pno, exc_info=True)
+                    continue
+                if blocks and consider(name, blocks).grade == GREEN:
+                    break
+
+        best = max(attempts, key=lambda a: a[0].score) if attempts else None
+        if best is None or best[0].grade == RED or (thorough and best[0].grade != GREEN):
+            # Sent back through: a different engine, then OCR of the rendered page
+            # (OCR also fixes PDFs whose fonts produce garbled text).
+            try:
+                blocks = _fast_text_blocks(opened_path, idx, pw)
+                if blocks:
+                    consider("PDFium text", blocks)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"PDFium: {exc}")
+            # OCR the rendered page only where it can help: garbled fonts or image-only
+            # pages. Capped per file so a long damaged PDF can't take hours.
+            from .quality import blocks_text, garbage_ratio
+            garbled = any(garbage_ratio(blocks_text(b)) > 0.05 for _, b in attempts)
+            useful = thorough or garbled or scanned or _page_has_images(page)
+            if has_ocr and useful and not any(q.method == "OCR" for q, _ in attempts):
+                if thorough or report.ocr_retries < MAX_AUTO_OCR_RETRIES:
+                    report.ocr_retries += 1
+                    try_ocr(dpi)
+                elif report.ocr_retries == MAX_AUTO_OCR_RETRIES:
+                    report.ocr_retries += 1
+                    report.add("INFO", f"Re-read {MAX_AUTO_OCR_RETRIES} pages with OCR; skipped "
+                                       "OCR on further pages to save time. Use Try again for a "
+                                       "full, thorough pass.")
+
+        if not attempts:
+            q = grade_page(pno, [], "none", ref, scanned=scanned)
+            if errors:
+                q.worse(RED, "Could not read this page: " + "; ".join(errors))
+                report.add("ERROR", "Could not read this page: " + "; ".join(errors), pno)
+            elif ref.strip():
+                q.worse(RED, "The page has text, but none of the methods could extract it.")
+            return _record(report, pno, [], q)
+
+        q, blocks = max(attempts, key=lambda a: a[0].score)
+        first = attempts[0][0]
         if errors:
-            report.add("ERROR", "Could not read this page: " + "; ".join(errors), pno)
-        elif not scanned:
-            report.add("INFO", "Page has no text.", pno)
-        return []
+            report.add("FIXED", f"Some reading methods failed ({'; '.join(errors)}); "
+                                f"used '{q.method}' instead.", pno)
+        if q is not first and first.grade != GREEN:
+            q.retried = True
+            report.add("FIXED", f"First reading ('{first.method}') graded {LABEL[first.grade]}; "
+                                f"re-checked with other methods and kept '{q.method}' "
+                                f"({LABEL[q.grade]}).", pno)
+        return _record(report, pno, blocks, q)
     finally:
         try:
             page.close()  # release cached objects to keep memory flat
@@ -857,6 +1054,17 @@ def _new_workbook(report):
     wb = Workbook()
     wb.remove(wb.active)
     return wb, SheetWriter(wb, report)
+
+
+def _color_tab(ws, report, label):
+    from .quality import TAB
+    if label.startswith("Page "):
+        try:
+            q = report.page_quality.get(int(label.split()[1]))
+        except (ValueError, IndexError):
+            q = None
+        if q is not None:
+            ws.sheet_properties.tabColor = TAB[q.grade]
 
 
 def _write_pages(writer, pages, single_sheet, report):
@@ -875,10 +1083,13 @@ def _write_pages(writer, pages, single_sheet, report):
             else:
                 sheet.append(["(no extractable content on this page)"])
             sheet.finish()
+            _color_tab(sheet.ws, report, label)
     if combined is not None:
         if combined.row == 0:
             combined.append(["(no extractable content)"])
         combined.finish()
+        from .quality import TAB
+        combined.ws.sheet_properties.tabColor = TAB[report.grade]
 
 
 def _check_cancel(cancel):
@@ -887,7 +1098,7 @@ def _check_cancel(cancel):
 
 
 def _convert_once(src, out, password, password_callback, single_sheet, ocr,
-                  progress, cancel, report, safe_mode, skip_pages=()):
+                  progress, cancel, report, safe_mode, skip_pages=(), thorough=False):
     from . import inputs
 
     with tempfile.TemporaryDirectory(prefix="pdf2excel_") as tmp:
@@ -895,6 +1106,8 @@ def _convert_once(src, out, password, password_callback, single_sheet, ocr,
         prepared = inputs.prepare(src, workdir)
         for level, msg in prepared.notes:
             report.add(level, msg)
+            if level == "WARNING":
+                report.flag("yellow", msg)
         _check_cancel(cancel)
 
         if prepared.xlsx is not None:                     # already Excel: copy through
@@ -928,7 +1141,7 @@ def _convert_once(src, out, password, password_callback, single_sheet, ocr,
                                 progress(idx, total, f"Reading page {idx + 1} of {total}")
                             yield f"Page {idx + 1}", _extract_page(
                                 pdf, idx, opened_path, pw, workdir, report, strategies,
-                                ocr, skip_pages)
+                                ocr, skip_pages, thorough)
 
                     _write_pages(writer, pages(), single_sheet, report)
                 finally:
@@ -950,10 +1163,16 @@ def _salvage_into(writer, pdf_path, password, single_sheet, report, exc):
         raise exc
     report.add("FIXED", f"PDF structure was beyond repair, but its text was rescued with the "
                         f"{method}. Table layout may be simplified.")
+    report.flag("yellow", "The PDF was badly damaged; only its text could be rescued, so table "
+                          "layout is simplified and some content may be missing.")
     report.pages = len(texts)
+    from .quality import PageQuality, YELLOW
     pages = []
     for i, t in enumerate(texts):
         rows = _split_layout_lines(t.splitlines())
+        q = PageQuality(page=i + 1, method=f"salvaged ({method})")
+        q.worse(YELLOW, "Text rescued from a damaged file: compare with the original.")
+        report.page_quality[i + 1] = q
         pages.append((f"Page {i + 1}", [Block(0, rows, any(len(r) > 1 for r in rows))] if rows else []))
     _write_pages(writer, pages, single_sheet, report)
 
@@ -979,6 +1198,7 @@ def convert(
     progress: Optional[ProgressFn] = None,
     cancel: Optional[threading.Event] = None,
     skip_pages: Iterable[int] = (),
+    thorough: bool = False,
 ) -> Report:
     """Convert a PDF (or image/CSV/HTML/Word/ZIP of PDFs) to .xlsx in this
     process. Returns a Report; raises ConversionError only when every
@@ -998,7 +1218,8 @@ def convert(
     report = Report(source=src)
     try:
         return _convert_once(src, out, password, password_callback, single_sheet,
-                             ocr, progress, cancel, report, safe_mode=False, skip_pages=skip)
+                             ocr, progress, cancel, report, safe_mode=False, skip_pages=skip,
+                             thorough=thorough)
     except ConversionError:
         raise
     except Exception as exc:  # noqa: BLE001 - last-resort self-healing
@@ -1006,10 +1227,12 @@ def convert(
         safe_report = Report(source=src)
         safe_report.add("FIXED", f"Unexpected error ({type(exc).__name__}: {exc}); "
                                  "re-ran the conversion in safe mode (text only).")
+        safe_report.flag("yellow", "An internal error forced a simplified, text-only conversion.")
         try:
             return _convert_once(src, out, password, password_callback, single_sheet,
                                  ocr=False, progress=progress, cancel=cancel,
-                                 report=safe_report, safe_mode=True, skip_pages=skip)
+                                 report=safe_report, safe_mode=True, skip_pages=skip,
+                                 thorough=thorough)
         except ConversionError:
             raise
         except Exception as exc2:  # noqa: BLE001

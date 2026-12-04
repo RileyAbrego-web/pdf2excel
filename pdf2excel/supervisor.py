@@ -110,6 +110,7 @@ def convert_supervised(
     cancel: Optional[threading.Event] = None,
     page_timeout: float = PAGE_TIMEOUT,
     open_timeout: float = OPEN_TIMEOUT,
+    thorough: bool = False,
 ) -> Report:
     src = Path(pdf_path).expanduser().resolve()
     out = Path(output_path).expanduser() if output_path else default_output_path(src)
@@ -121,18 +122,22 @@ def convert_supervised(
     for attempt in range(MAX_RESTARTS + 1):
         tmp_root = tempfile.mkdtemp(prefix="pdf2excel_run_")
         parent, child = ctx.Pipe()
-        opts = dict(password=pw, single_sheet=single_sheet, ocr=ocr, skip_pages=sorted(skip))
+        opts = dict(password=pw, single_sheet=single_sheet, ocr=ocr, skip_pages=sorted(skip),
+                    thorough=thorough)
         proc = ctx.Process(target=_child_main, args=(child, tmp_root, str(src), str(out), opts),
                            daemon=True)
         started = time.time()
-        proc.start()
-        child.close()
-        last_beat = time.monotonic()
         page = None          # page currently being read (0-based), None while opening
         problem = None
         started_ok = False
         try:
-            while True:
+            proc.start()     # can fail if security software kills the new process instantly
+        except Exception as exc:  # noqa: BLE001
+            problem = f"the background converter could not start ({exc})"
+        child.close()
+        last_beat = time.monotonic()
+        try:
+            while problem is None:
                 if cancel is not None and cancel.is_set():
                     _kill(proc)
                     _remove_partial_outputs(out, started)
@@ -188,7 +193,8 @@ def convert_supervised(
             # software). Convert in this process instead: no crash protection, but it works.
             from .converter import convert
             report = convert(src, out, password=pw, password_callback=password_callback,
-                             single_sheet=single_sheet, ocr=ocr, progress=progress, cancel=cancel)
+                             single_sheet=single_sheet, ocr=ocr, progress=progress, cancel=cancel,
+                             thorough=thorough)
             report.entries[:0] = notes + [_entry(
                 "FIXED", "The background converter could not start, so the file was "
                          "converted directly instead.")]

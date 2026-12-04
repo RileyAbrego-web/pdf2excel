@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import os
 import sys
 from pathlib import Path
 
@@ -16,6 +17,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="pdf2excel",
         description="Convert PDF files to Excel (.xlsx), repairing problems automatically.",
+        epilog="Every result is graded: GREEN = verified, YELLOW = review the listed points, "
+               "RED = don't trust (retried automatically). Exit codes: 0 all green/yellow, "
+               "1 a file failed, 4 a result is still red, 130 stopped.",
     )
     p.add_argument("pdfs", nargs="+", help="PDF file(s) or folder(s) of PDFs")
     p.add_argument("-o", "--output", help="output .xlsx file (single input) or folder")
@@ -23,6 +27,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="put all pages on one sheet instead of one sheet per page")
     p.add_argument("--password", help="password for encrypted PDFs")
     p.add_argument("--no-ocr", action="store_true", help="skip OCR on scanned pages")
+    p.add_argument("--thorough", action="store_true",
+                   help="slowest, most careful mode (also used automatically for red results)")
     p.add_argument("-q", "--quiet", action="store_true")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return p
@@ -91,6 +97,7 @@ def main(argv=None) -> int:
         return getpass.getpass(prompt)
 
     failures = 0
+    grades = []
     if out_arg is not None and len(files) == 1 and out_arg.suffix.lower() == ".xlsx":
         plan = {files[0]: out_arg}
     else:
@@ -104,11 +111,19 @@ def main(argv=None) -> int:
 
         if not args.quiet:
             print(f"{pdf.name}:")
+        def run(thorough):
+            return convert_supervised(pdf, out, password=args.password,
+                                      password_callback=ask_password,
+                                      single_sheet=args.single_sheet, ocr=not args.no_ocr,
+                                      progress=progress, cancel=cancel, thorough=thorough)
         try:
-            report = convert_supervised(pdf, out, password=args.password,
-                                        password_callback=ask_password,
-                                        single_sheet=args.single_sheet, ocr=not args.no_ocr,
-                                        progress=progress, cancel=cancel)
+            report = run(args.thorough)
+            if report.grade == "red" and not args.thorough:
+                if not args.quiet:
+                    print(("\r" if live else "") + "  RED: not trusted, trying again thoroughly…")
+                again = run(True)
+                if again.grade != "red" or len(again.review_points()) < len(report.review_points()):
+                    report = again
         except KeyboardInterrupt:
             cancel.set()
             print("\nStopped. Nothing was saved for the file in progress.", file=sys.stderr)
@@ -120,11 +135,21 @@ def main(argv=None) -> int:
             failures += 1
             print(f"\n  FAILED: {exc}", file=sys.stderr)
             continue
+        grades.append(report.grade)
         if not args.quiet:
-            print(("\r" + " " * 60 + "\r" if live else "") + "\n".join("  " + l for l in report.summary().splitlines()))
+            text = report.summary().splitlines()
+            color = {"green": "32", "yellow": "33", "red": "31"}[report.grade]
+            if live and os.environ.get("NO_COLOR") is None:
+                text[0] = f"\033[1;{color}m{text[0]}\033[0m"
+            print(("\r" + " " * 60 + "\r" if live else "") + "\n".join("  " + l for l in text))
     if failures:
         print(f"\n{failures} file(s) failed. Log: {log_file_path()}", file=sys.stderr)
-    return 1 if failures else 0
+        return 1
+    if "red" in grades:
+        print(f"\n{grades.count('red')} result(s) are RED: do not use them without checking.",
+              file=sys.stderr)
+        return 4
+    return 0
 
 
 if __name__ == "__main__":

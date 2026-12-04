@@ -89,7 +89,7 @@ def test_ruled_tables(tmp_path):
     assert report.output == tmp_path / "t.xlsx"
     assert report.tables == 2
     wb, sheets = sheet_values(report.output)
-    assert list(sheets) == ["Page 1", "Page 2", "Conversion Log"]
+    assert set(sheets) == {"Page 1", "Page 2", "Quality Check"}
     rows = sheets["Page 1"]
     flat = [c for r in rows for c in r if c is not None]
     assert "Invoice report page 1" in flat[0]
@@ -113,7 +113,7 @@ def test_borderless_columns_split(tmp_path):
 def test_single_sheet_mode(tmp_path):
     report = convert(make_table_pdf(tmp_path / "t.pdf", pages=3), single_sheet=True)
     _, sheets = sheet_values(report.output)
-    assert list(sheets) == ["All Pages", "Conversion Log"]
+    assert set(sheets) == {"All Pages", "Quality Check"}
     markers = [r[0] for r in sheets["All Pages"] if r[0] and str(r[0]).startswith("— Page")]
     assert len(markers) == 3
 

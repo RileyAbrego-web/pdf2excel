@@ -10,8 +10,10 @@ Tried in order, first one that yields text wins:
 
 from __future__ import annotations
 
+import functools
 import logging
 import re
+import threading
 import zlib
 from pathlib import Path
 from typing import List, Optional, Tuple
@@ -21,7 +23,19 @@ log = logging.getLogger("pdf2excel")
 MAX_STREAM = 50_000_000
 MAX_STREAMS = 5000
 
+# PDFium is not thread-safe: two threads inside it at once can crash the process.
+PDFIUM_LOCK = threading.RLock()
 
+
+def pdfium_locked(fn):
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        with PDFIUM_LOCK:
+            return fn(*args, **kwargs)
+    return wrapper
+
+
+@pdfium_locked
 def pdfium_page_text(path: Path, index: int, password: str = "") -> str:
     import pypdfium2 as pdfium
     doc = pdfium.PdfDocument(str(path), password=password or None)
@@ -37,6 +51,7 @@ def pdfium_page_text(path: Path, index: int, password: str = "") -> str:
         doc.close()
 
 
+@pdfium_locked
 def _pdfium_all(path: Path, password: str) -> List[str]:
     import pypdfium2 as pdfium
     doc = pdfium.PdfDocument(str(path), password=password or None)

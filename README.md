@@ -36,6 +36,21 @@ PDF2Excel locked.pdf --password secret
 
 **What's in the workbook:** one sheet per page, or one sheet for everything. Tables keep their rows and columns, header rows are bold, and other text stays in reading order. Amounts such as `$1,200.50`, `(45)` and `12%` become real numbers; IDs with leading zeros, like `007`, stay text. A **Conversion Log** sheet lists the method used on each page and every fix the app made.
 
+## Can I trust the result? Green / yellow / red
+
+After converting, the app checks its own work. It re-reads every page with a second, independent PDF engine and compares all the text and every number with what actually landed in the Excel cells. Each page and each file gets a grade:
+
+| Grade | Meaning | What happens |
+|---|---|---|
+| 🟢 **Good** | All text and numbers matched | Use it |
+| 🟡 **Review** | Probably right; a person should look at the listed points | The app says exactly what to check, e.g. *"2 numbers not found in Excel: 1,240.00, 88"*, *"read from an image with OCR (93% confidence)"*, *"file was damaged and repaired"* |
+| 🔴 **Don't trust** | Content missing or garbled (e.g. only 70% of the text arrived, many numbers missing, unreadable fonts, a scan with no OCR) | Sent back through automatically: other reading methods, then OCR of the page, then a whole-file re-run in thorough mode. If it is still red, **Try again** re-runs it, and nothing red should be used unchecked |
+
+Where you see it:
+- **The window:** each file's row is coloured green, yellow or red with a one-line verdict. Click a row for the list of what to check; double-click it to open the Excel file.
+- **Excel:** sheet tabs are coloured per page. A **Quality Check** sheet holds the verdict, what to review, page-by-page grades and "% of text matched". It opens first whenever something needs review.
+- **Command line:** a coloured `GREEN` / `YELLOW` / `RED` line. The exit code is 4 if anything is still red.
+
 ## What it can open
 
 PDFs, of course, but it identifies files by their contents, not their names, so it also handles:
@@ -79,7 +94,7 @@ You only see an error when every fallback has failed, and the message explains i
 ```
 pip install -r requirements-dev.txt
 python run.py                 # run from source
-python -m pytest -q tests     # 58 tests: broken/encrypted/scanned PDFs, wrong formats,
+python -m pytest -q tests     # 70 tests: grading, broken/encrypted/scanned PDFs, wrong formats,
                               # freezes, crashes, cancel/close, disk full, repeated runs
 xvfb-run -a python tools/gui_check.py      # drives the real window (close/cancel mid-conversion)
 python tools/fuzz.py --count 600           # random corruption fuzzing (must end with 0 crashes/hangs)

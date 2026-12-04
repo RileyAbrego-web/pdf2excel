@@ -96,6 +96,24 @@
   .ask h3 { margin: 0 0 6px; font-size: 20px; }
   .ask p { margin: 0 0 18px; color: #33413a; }
 
+  .howlink { display: block; text-align: center; margin-top: 14px; font-size: 14.5px; font-weight: 600; }
+  .tabs { display: flex; justify-content: center; gap: 8px; margin-bottom: 18px; }
+  .tabs button { font: inherit; font-weight: 600; padding: 9px 22px; border-radius: 99px; border: 1.5px solid var(--line);
+                 background: var(--card); color: var(--muted); cursor: pointer; }
+  .tabs button[aria-selected="true"] { background: var(--green); border-color: var(--green); color: #fff; }
+  .steps-pic { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; }
+  .steps-pic img { width: 100%; height: auto; display: block; }
+  .steps-pic figcaption { text-align: center; color: var(--muted); font-size: 14px; padding: 10px 10px 4px; }
+  .sub-h { text-align: center; font-size: 22px; margin: 44px 0 6px; }
+  .grades { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .grade { border-radius: 12px; padding: 16px 18px; }
+  .grade b { font-size: 17px; }
+  .grade p { margin: 6px 0 0; font-size: 14.5px; color: #33413a; }
+  .grade.g { background: #e3f4e8; } .grade.g b { color: #1e7b3c; }
+  .grade.y { background: #fff4cc; } .grade.y b { color: #9a6b00; }
+  .grade.r { background: #fde2e2; } .grade.r b { color: #b3261e; }
+  @media (max-width: 800px) { .grades { grid-template-columns: 1fr; } }
+
   footer { border-top: 1px solid var(--line); padding: 26px 0; color: var(--muted); font-size: 14px; text-align: center; background: var(--card); }
 
   @media (max-width: 800px) {
@@ -142,11 +160,7 @@
           <h3><svg viewBox="0 0 24 24" fill="#0078d4"><path d="M3 5.5l7.5-1v7H3zM11.5 4.3L21 3v8.5h-9.5zM3 12.5h7.5v7L3 18.5zM11.5 12.5H21V21l-9.5-1.3z"/></svg>Windows</h3>
           <div class="meta">Windows 10 and 11 · about 70 MB</div>
           <a class="btn" href="https://github.com/__REPO__/releases/latest/download/PDF2Excel-Windows-Setup.exe">Download for Windows</a>
-          <ol>
-            <li>Open <b>PDF2Excel-Windows-Setup.exe</b> from your Downloads.</li>
-            <li>If a blue “Windows protected your PC” box appears, click <b>More info</b> → <b>Run anyway</b>. <a href="#q-windows">Why?</a></li>
-            <li>Click <b>Next</b> until done. Find it in the Start menu.</li>
-          </ol>
+          <a class="howlink" href="#install" data-tab="windows">See the 3 install steps ↓</a>
         </div>
 
         <div class="card" data-os="mac">
@@ -155,11 +169,7 @@
           <div class="meta">Macs with an Apple chip (M1–M4) · macOS 12+ · about 35 MB</div>
           <a class="btn" href="https://github.com/__REPO__/releases/latest/download/PDF2Excel-Mac-AppleChip.dmg">Download for Mac</a>
           <div class="alt">Older Mac with Intel? <a href="https://github.com/__REPO__/releases/latest/download/PDF2Excel-Mac-Intel.dmg">Download Intel version</a> · <a href="#q-macchip">Which do I have?</a></div>
-          <ol>
-            <li>Open the downloaded file and drag <b>PDF2Excel</b> into <b>Applications</b>.</li>
-            <li>Open it. If Mac says it “can’t be opened”, click <b>Done</b>.</li>
-            <li>Go to <b>System Settings → Privacy &amp; Security</b>, scroll down, click <b>Open Anyway</b>. <a href="#q-mac">Why?</a> You only do this once.</li>
-          </ol>
+          <a class="howlink" href="#install" data-tab="mac">See the 3 install steps ↓</a>
         </div>
 
         <div class="card" data-os="linux">
@@ -167,13 +177,33 @@
           <h3><svg viewBox="0 0 24 24" fill="#333"><path d="M12 2c-2.2 0-3.6 1.9-3.6 4.6 0 1.4.4 2.4.1 3.4-.4 1.4-2.6 3.6-3.1 6.2-.3 1.5.5 2.6 1.3 2.9-.2.6.1 1.6 1.4 1.9 1.2.3 2.4-.2 3.2-.2h1.4c.8 0 2 .5 3.2.2 1.3-.3 1.6-1.3 1.4-1.9.8-.3 1.6-1.4 1.3-2.9-.5-2.6-2.7-4.8-3.1-6.2-.3-1 .1-2 .1-3.4C15.6 3.9 14.2 2 12 2z"/></svg>Linux</h3>
           <div class="meta">Ubuntu 22.04+, Debian, Fedora · about 50 MB</div>
           <a class="btn" href="https://github.com/__REPO__/releases/latest/download/PDF2Excel-Linux.tar.gz">Download for Linux</a>
-          <ol>
-            <li>Extract <b>PDF2Excel-Linux.tar.gz</b> (double-click it).</li>
-            <li>In the extracted folder, run <kbd>./install.sh</kbd>.</li>
-            <li>Open <b>PDF to Excel</b> from your app menu.</li>
-          </ol>
+          <a class="howlink" href="#install" data-tab="linux">See the 3 install steps ↓</a>
         </div>
       </div>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="wrap">
+      <h2>Install in 3 steps</h2>
+      <p class="section-lead">Follow the green circles. You only do this once.</p>
+      <div class="tabs" role="tablist">
+        <button role="tab" data-tab="windows">Windows</button>
+        <button role="tab" data-tab="mac">Mac</button>
+        <button role="tab" data-tab="linux">Linux</button>
+      </div>
+      <figure class="steps-pic" data-pic="windows">
+        <img src="img/steps-windows.svg" alt="Step 1: open PDF2Excel-Windows-Setup.exe from your downloads. Step 2: if Windows says it protected your PC, click More info, then Run anyway. Step 3: click Next until it says Finish." width="1200" height="430">
+        <figcaption>Windows shows the blue box for new apps it hasn’t seen often; it’s safe to continue. <a href="img/steps-windows.png" download>Save this picture</a></figcaption>
+      </figure>
+      <figure class="steps-pic" data-pic="mac" hidden>
+        <img src="img/steps-mac.svg" alt="Step 1: open the download and drag PDF2Excel into Applications. Step 2: open the app; when Mac says it was not opened, click Done. Step 3: in System Settings, Privacy and Security, click Open Anyway." width="1200" height="430">
+        <figcaption>Mac asks this once for apps from outside the App Store. Older Macs: right-click the app → Open. <a href="img/steps-mac.png" download>Save this picture</a></figcaption>
+      </figure>
+      <figure class="steps-pic" data-pic="linux" hidden>
+        <img src="img/steps-linux.svg" alt="Step 1: double-click the downloaded tar.gz file to extract it. Step 2: in the extracted folder, run ./install.sh in a terminal. Step 3: open PDF to Excel from your app menu." width="1200" height="430">
+        <figcaption><a href="img/steps-linux.png" download>Save this picture</a></figcaption>
+      </figure>
     </div>
   </section>
 
@@ -182,9 +212,16 @@
       <h2>How to use it</h2>
       <p class="section-lead">Three clicks. No settings needed.</p>
       <div class="steps">
-        <div class="step"><h3>Add your PDF</h3><p>Click <b>Add PDF files…</b> and pick one or more PDFs. Use <b>Add folder…</b> to convert a whole folder at once.</p></div>
+        <div class="step"><h3>Add your PDF</h3><p>Click <b>Add files…</b> and pick one or more PDFs. Use <b>Add folder…</b> to convert a whole folder at once.</p></div>
         <div class="step"><h3>Click Convert to Excel</h3><p>The bar shows progress. If a PDF is locked, it asks for the password. Damaged files are repaired automatically.</p></div>
-        <div class="step"><h3>Open your spreadsheet</h3><p>Click <b>Open result</b>. The Excel file is saved next to your PDF, with the same name.</p></div>
+        <div class="step"><h3>Check the colour, open the file</h3><p>Each file gets a colour (see below). Double-click it to open the Excel file, which is saved next to your PDF with the same name.</p></div>
+      </div>
+      <h3 class="sub-h">Green, yellow, red: can I trust it?</h3>
+      <p class="section-lead">After converting, the app re-reads every page with a second, independent reader and checks that all the text and every number made it into Excel.</p>
+      <div class="grades">
+        <div class="grade g"><b>● Good</b><p>Everything matched. Use it.</p></div>
+        <div class="grade y"><b>● Review</b><p>Probably right. Click the file to see exactly what to check, e.g. “2 numbers not found: 1,240.00, 88”.</p></div>
+        <div class="grade r"><b>● Don’t trust</b><p>Something is missing or garbled. The app has already re-tried it automatically; click <b>Try again</b> or compare with the PDF.</p></div>
       </div>
       <div class="shot"><img src="screenshot.png" alt="The PDF to Excel window with a list of PDFs, options, and a Convert to Excel button" loading="lazy" width="720"></div>
     </div>
@@ -218,13 +255,19 @@
           <li><b>Linux:</b> delete <kbd>~/.local/bin/pdf2excel</kbd> and <kbd>~/.local/share/applications/pdf2excel.desktop</kbd>.</li></ul></div></details>
 
         <div class="cat">Using the app</div>
+        <details id="q-colors"><summary>What do green, yellow and red mean?</summary><div class="a">
+          <p>Every file, and every page inside it, gets a grade after the app double-checks its own work against the PDF:</p>
+          <ul><li><b>Green (Good):</b> all the text and numbers were found in Excel. Safe to use.</li>
+          <li><b>Yellow (Review):</b> probably right, but check the points the app lists. Typical reasons: the page was a scan read with OCR, a number or two didn’t match, or the PDF was damaged and repaired.</li>
+          <li><b>Red (Don’t trust):</b> content is missing or garbled. The app automatically tries again with slower, more careful methods. If it stays red, click <b>Try again</b>, or check it against the PDF before using it.</li></ul>
+          <p>In Excel, the sheet tabs are coloured the same way, and a <b>Quality Check</b> sheet lists what to look at. When something needs review, that sheet opens first.</p></div></details>
         <details><summary>Where is my Excel file saved?</summary><div class="a">
-          <p>In the same folder as your PDF, with the same name (for example <b>report.pdf</b> → <b>report.xlsx</b>). Click <b>Open result</b> to open it right away. To save somewhere else, click <b>Browse…</b> next to “Save to” before converting.</p>
+          <p>In the same folder as your PDF, with the same name (for example <b>report.pdf</b> → <b>report.xlsx</b>). Double-click the file in the list (or click <b>Open Excel file</b>) to open it right away. To save somewhere else, click <b>…</b> next to “Save to” before converting.</p>
           <p>If a file with that name is already open in Excel, the app saves a copy called <b>report (1).xlsx</b> instead of failing.</p></div></details>
         <details><summary>How is the spreadsheet laid out?</summary><div class="a">
           <p>Each PDF page gets its own sheet (tabs at the bottom: <b>Page 1</b>, <b>Page 2</b>…). Tables keep their rows and columns, headers are bold, and amounts like <b>$1,200.50</b> become real numbers you can add up.</p>
-          <p>Prefer everything on one sheet? Tick <b>Put all pages on one sheet</b> before converting.</p>
-          <p>The last tab, <b>Conversion Log</b>, lists anything the app fixed along the way. You can ignore or delete it.</p></div></details>
+          <p>Prefer everything on one sheet? Tick <b>All pages on one sheet</b> before converting.</p>
+          <p>The <b>Quality Check</b> tab shows the green/yellow/red verdict, what to review, and anything the app fixed along the way.</p></div></details>
         <details><summary>My PDF has a password. What do I do?</summary><div class="a">
           <p>Just convert it. The app will ask for the password (you get 3 tries). Many “locked” PDFs only block printing or copying; those open without asking.</p></div></details>
         <details><summary>My PDF is a scan or photo, and the sheet is empty.</summary><div class="a">
@@ -232,18 +275,18 @@
           <ul><li><b>Windows:</b> download the installer from <a href="https://github.com/UB-Mannheim/tesseract/wiki" target="_blank" rel="noopener">UB-Mannheim Tesseract</a> and keep the default install folder.</li>
           <li><b>Mac:</b> install <a href="https://brew.sh" target="_blank" rel="noopener">Homebrew</a>, then run <kbd>brew install tesseract</kbd> in Terminal.</li>
           <li><b>Linux:</b> <kbd>sudo apt install tesseract-ocr</kbd></li></ul>
-          <p>The app finds it automatically. Make sure <b>Use OCR for scanned pages</b> is ticked.</p></div></details>
+          <p>The app finds it automatically. Make sure <b>Read scans (OCR)</b> is ticked.</p></div></details>
         <details><summary>The columns came out wrong or merged together.</summary><div class="a">
-          <p>Tables drawn with lines convert best. For tables without lines, the app guesses columns from spacing, and very tight spacing can merge two columns. Try <b>Put all pages on one sheet</b> or check the <b>Conversion Log</b> tab to see which method was used on each page. You can also ask a question below and attach the PDF if it’s not private.</p></div></details>
+          <p>Tables drawn with lines convert best. For tables without lines, the app guesses columns from spacing, and very tight spacing can merge two columns. Check the <b>Quality Check</b> tab to see which method was used on each page. You can also ask a question below and attach the PDF if it’s not private.</p></div></details>
         <details><summary>Can it convert images, Word, CSV or other files?</summary><div class="a">
           <p>Yes. The app looks at what a file really is, not just its name. It converts <b>photos and scans</b> (PNG, JPG, TIFF and more, read with OCR), <b>CSV and text files</b>, <b>Word documents</b> (.docx), <b>web pages</b>, <b>ZIP files full of PDFs</b>, and PDFs that were compressed or wrapped by e-mail. If you give it an Excel file, it simply saves a copy.</p></div></details>
         <details><summary>It says the file is “too badly damaged” or “not a supported file type.”</summary><div class="a">
           <p>Before showing this, the app already tried four repairs and three ways of rescuing the text. The file is most likely an incomplete download, or an old Office file (.doc/.xls). Download or export it again and retry. For old Office files, open them and use <b>Save As → PDF</b>.</p></div></details>
         <details><summary>What if the app freezes or crashes on a file?</summary><div class="a">
-          <p>It recovers on its own. Each file is converted in a protected background process. If a page freezes or crashes it, the app restarts that process, reads the troublesome page a simpler way, and carries on. The <b>Conversion Log</b> tab tells you which page needed help.</p>
+          <p>It recovers on its own. Each file is converted in a protected background process. If a page freezes or crashes it, the app restarts that process, reads the troublesome page a simpler way, and carries on. The <b>Quality Check</b> tab tells you which page needed help.</p>
           <p>You can also click <b>Cancel</b> or close the window at any time. Nothing half-finished is ever saved.</p></div></details>
         <details><summary>Can I convert many PDFs at once?</summary><div class="a">
-          <p>Yes. Click <b>Add folder…</b> or select several files in <b>Add PDF files…</b>. Each PDF becomes its own Excel file. If one fails, the rest still convert.</p></div></details>
+          <p>Yes. Click <b>Add folder…</b> or select several files in <b>Add files…</b>. Each PDF becomes its own Excel file. If one fails, the rest still convert.</p></div></details>
         <details><summary>Are my files uploaded anywhere?</summary><div class="a">
           <p>No. Everything happens on your own computer, and the app works without internet. Your PDFs and spreadsheets never leave your machine.</p></div></details>
         <details><summary>Something went wrong. Where can I see details?</summary><div class="a">
@@ -281,6 +324,16 @@
   } else {
     document.getElementById("main-sub").textContent = "This app runs on Windows, Mac and Linux computers — open this page on one to download.";
   }
+
+  // Install picture tabs (opens on this visitor's computer type).
+  function showTab(name) {
+    document.querySelectorAll(".tabs button").forEach(function (b) { b.setAttribute("aria-selected", b.dataset.tab === name); });
+    document.querySelectorAll(".steps-pic").forEach(function (f) { f.hidden = f.dataset.pic !== name; });
+  }
+  document.querySelectorAll("[data-tab]").forEach(function (el) {
+    el.addEventListener("click", function () { showTab(el.dataset.tab); });
+  });
+  showTab(os || "windows");
 
   // Question search.
   var input = document.getElementById("search");

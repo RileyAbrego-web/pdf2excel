@@ -93,15 +93,19 @@ def main():
     (d / "plain.pdf").unlink()
     def close_during_password(app):
         app._start()
-        def try_close():
-            if app._pending_password is not None:
-                app._on_close()
-            else:
-                app.after(200, try_close)
-        app.after(300, try_close)
-    blocker = lambda *a, **k: (time.sleep(0.2), None)[1]  # user never answers
-    app, secs = run_app([enc], close_during_password, mb={"askyesno": lambda *a, **k: True},
-                        sd={"askstring": blocker})
+    holder = {}
+
+    def close_from_dialog(*a, **k):  # the user closes the app while the password box is open
+        holder["app"]._on_close()
+        return None
+    orig_init = gui.App.__init__
+
+    def init(self, *a, **k):
+        holder["app"] = self
+        orig_init(self, *a, **k)
+    with mock.patch.object(gui.App, "__init__", init):
+        app, secs = run_app([enc], close_during_password, mb={"askyesno": lambda *a, **k: True},
+                            sd={"askstring": close_from_dialog})
     check("close during password prompt does not hang", secs < 20, f"{secs:.1f}s")
     check("no partial file after closing at password prompt", not leftovers(d), leftovers(d))
 
@@ -130,6 +134,51 @@ def main():
     run_app([three], cancel_then_retry)
     check("cancel stops the conversion", "0 converted" in state.get("cancel_status", ""), state)
     check("app works normally after a cancel", "1 converted" in state.get("retry_status", ""), state)
+
+    # 5. Mixed batch shows a coloured verdict per file; red gets "Try again"
+    from test_converter import make_image_pdf
+    mix = Path(tempfile.mkdtemp())
+    good = make_table_pdf(mix / "Invoice-March.pdf", 2)
+    data = make_table_pdf(mix / "full.pdf", 6).read_bytes()
+    (mix / "full.pdf").unlink()
+    (mix / "Statement-damaged.pdf").write_bytes(data[: int(len(data) * 0.7)])
+    make_image_pdf(mix / "Scanned-receipt.pdf")
+    (mix / "Notes.pdf").write_bytes(os.urandom(3000).replace(b"%PDF", b"xxxx").replace(b"PK", b"xx")
+                                    .replace(b"\x1f\x8b", b"xx").replace(b"BM", b"xx"))
+    batch = [good, mix / "Statement-damaged.pdf", mix / "Scanned-receipt.pdf", mix / "Notes.pdf"]
+    state = {}
+    shot = os.environ.get("GUI_SCREENSHOT")
+    with mock.patch("pdf2excel.converter.find_tesseract", lambda: None):
+        def run_batch(app):
+            app._start()
+            def wait():
+                if app.worker and not app.worker.is_alive() and app.convert_btn.instate(["!disabled"]):
+                    state["rows"] = {p.name: (app.tree.item(app.rows[p], "tags")[0],
+                                              app.tree.item(app.rows[p], "values")[1]) for p in batch}
+                    app.tree.selection_set(app.rows[batch[2]])
+                    app.update()
+                    state["retry"] = app.retry_btn.instate(["!disabled"])
+                    state["details"] = app.output.get("1.0", "end")
+                    if shot:
+                        from PIL import ImageGrab
+                        app.update(); time.sleep(0.5); app.update()
+                        x, y = app.winfo_rootx(), app.winfo_rooty()
+                        ImageGrab.grab(bbox=(x, y, x + app.winfo_width(), y + app.winfo_height())).save(shot)
+                    app.destroy()
+                else:
+                    app.after(300, wait)
+            app.after(500, wait)
+        run_app(batch, run_batch, timeout=120)
+    rows = state.get("rows", {})
+    check("good PDF shows GREEN", rows.get("Invoice-March.pdf", ("",))[0] == "green", rows)
+    check("damaged PDF shows YELLOW with review points",
+          rows.get("Statement-damaged.pdf", ("", ""))[0] == "yellow"
+          and "to check" in rows.get("Statement-damaged.pdf", ("", ""))[1], rows)
+    check("unreadable scan shows RED", rows.get("Scanned-receipt.pdf", ("",))[0] == "red", rows)
+    check("non-PDF junk shows as failed", rows.get("Notes.pdf", ("",))[0] == "failed", rows)
+    check("red result offers Try again", state.get("retry"), state.get("retry"))
+    check("details explain what to check", "Tesseract" in state.get("details", ""),
+          state.get("details", "")[:200])
 
     failed = [n for n, ok in results if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} GUI checks passed")

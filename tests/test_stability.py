@@ -244,7 +244,8 @@ def test_batch_output_names_never_collide(tmp_path):
     (tmp_path / "a").mkdir(); (tmp_path / "b").mkdir()
     files = [tmp_path / "a" / "report.pdf", tmp_path / "b" / "report.pdf", tmp_path / "a" / "Report.PDF"]
     plan = plan_outputs(files, tmp_path / "out")
-    assert len({str(p).lower() for p in plan.values()}) == 3
+    # (on Windows report.pdf and Report.PDF are the same file, so the plan has 2 entries)
+    assert len({str(p).lower() for p in plan.values()}) == len(plan) >= 2
 
 
 def test_unicode_and_spaces_in_paths(tmp_path):
@@ -346,9 +347,10 @@ def test_parallel_conversions_of_same_file(tmp_path):
             results.append(convert(pdf, tmp_path / f"p{i}.xlsx"))
         except Exception as exc:  # noqa: BLE001
             errors.append(exc)
-    threads = [threading.Thread(target=work, args=(i,)) for i in range(6)]
+    threads = [threading.Thread(target=work, args=(i,)) for i in range(8)]
     [t.start() for t in threads]; [t.join() for t in threads]
-    assert not errors and len(results) == 6
+    assert not errors and len(results) == 8
+    assert len({r.grade for r in results}) == 1   # same verdict every time
 
 
 def test_worker_that_cannot_start_falls_back_to_direct_conversion(tmp_path, monkeypatch):
