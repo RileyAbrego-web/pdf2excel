@@ -142,9 +142,15 @@ def convert_supervised(
                     _kill(proc)
                     _remove_partial_outputs(out, started)
                     raise Cancelled("Conversion cancelled. Nothing was saved.")
-                if parent.poll(0.2):
+                try:
+                    ready = parent.poll(0.2)   # Windows raises here if the worker already died
+                except (EOFError, OSError):
+                    ready, broken = True, True
+                else:
+                    broken = False
+                if ready:
                     try:
-                        msg = parent.recv()
+                        msg = None if broken else parent.recv()
                     except (EOFError, OSError):
                         msg = None
                     if msg is None:
