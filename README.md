@@ -6,16 +6,16 @@ A desktop app that turns PDFs into Excel (`.xlsx`) files. When something goes wr
 
 ## Download and install
 
-**Download page:** https://OWNER.github.io/REPO/ (send this link to anyone)
+**Download page:** https://rileyabrego-web.github.io/pdf2excel/ (send this link to anyone)
 
 Direct links (always the latest version):
 
 | Computer | Link |
 |---|---|
-| Windows 10/11 | https://github.com/OWNER/REPO/releases/latest/download/PDF2Excel-Windows-Setup.exe |
-| Mac (Apple chip) | https://github.com/OWNER/REPO/releases/latest/download/PDF2Excel-Mac-AppleChip.dmg |
-| Mac (Intel) | https://github.com/OWNER/REPO/releases/latest/download/PDF2Excel-Mac-Intel.dmg |
-| Linux | https://github.com/OWNER/REPO/releases/latest/download/PDF2Excel-Linux.tar.gz |
+| Windows 10/11 | https://github.com/RileyAbrego-web/pdf2excel/releases/latest/download/PDF2Excel-Windows-Setup.exe |
+| Mac (Apple chip) | https://github.com/RileyAbrego-web/pdf2excel/releases/latest/download/PDF2Excel-Mac-AppleChip.dmg |
+| Mac (Intel) | https://github.com/RileyAbrego-web/pdf2excel/releases/latest/download/PDF2Excel-Mac-Intel.dmg |
+| Linux | https://github.com/RileyAbrego-web/pdf2excel/releases/latest/download/PDF2Excel-Linux.tar.gz |
 
 To publish a new version, push a tag such as `v1.0.1`. GitHub Actions tests and builds all four installers, attaches them to a Release, and refreshes the download page, so the links above keep working.
 
