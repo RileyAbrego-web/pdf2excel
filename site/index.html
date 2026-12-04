@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDF to Excel — Free Download</title>
+<meta name="description" content="Turn PDF tables into Excel spreadsheets. Free desktop app for Windows, Mac and Linux. Works offline.">
+<meta property="og:title" content="PDF to Excel — Free Download">
+<meta property="og:description" content="Turn PDF tables into Excel spreadsheets. Free for Windows, Mac and Linux. Works offline.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23107c41'/><path d='M9 9l14 14M23 9L9 23' stroke='white' stroke-width='3.5' stroke-linecap='round'/></svg>">
+<style>
+  :root {
+    --green: #107c41; --green-dark: #0b5c30; --green-soft: #e8f4ec;
+    --ink: #16201b; --muted: #5c6b63; --line: #e3e8e5; --bg: #f7f9f8; --card: #fff;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+         color: var(--ink); background: var(--bg); -webkit-font-smoothing: antialiased; }
+  a { color: var(--green); }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 0 22px; }
+
+  /* Header */
+  header { background: var(--card); border-bottom: 1px solid var(--line); }
+  header .wrap { display: flex; align-items: center; justify-content: space-between; height: 64px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; color: var(--ink); text-decoration: none; }
+  .logo { width: 32px; height: 32px; border-radius: 8px; background: var(--green); display: grid; place-items: center; }
+  nav a { color: var(--muted); text-decoration: none; margin-left: 22px; font-size: 15px; }
+  nav a:hover { color: var(--ink); }
+
+  /* Hero */
+  .hero { text-align: center; padding: 64px 22px 40px; }
+  .hero h1 { font-size: clamp(32px, 5vw, 46px); line-height: 1.15; margin: 0 0 14px; letter-spacing: -0.02em; }
+  .hero p.lead { font-size: 19px; color: var(--muted); max-width: 600px; margin: 0 auto 30px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; background: var(--green); color: #fff;
+         text-decoration: none; font-weight: 600; font-size: 17px; padding: 15px 30px; border-radius: 10px;
+         transition: background .15s, transform .15s; border: 0; cursor: pointer; }
+  .btn:hover { background: var(--green-dark); transform: translateY(-1px); }
+  .btn svg { width: 20px; height: 20px; }
+  .btn.secondary { background: var(--card); color: var(--green); border: 1.5px solid var(--green); font-size: 15px; padding: 11px 20px; }
+  .btn.secondary:hover { background: var(--green-soft); }
+  .sub { color: var(--muted); font-size: 14px; margin-top: 12px; }
+  .badges { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px 26px; margin-top: 34px; color: var(--muted); font-size: 15px; }
+  .badges span::before { content: "✓"; color: var(--green); font-weight: 700; margin-right: 7px; }
+
+  section { padding: 48px 0; }
+  h2 { font-size: 28px; margin: 0 0 8px; letter-spacing: -0.01em; text-align: center; }
+  .section-lead { text-align: center; color: var(--muted); margin: 0 0 32px; }
+
+  /* Download cards */
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 26px; display: flex; flex-direction: column; }
+  .card.recommended { border: 2px solid var(--green); box-shadow: 0 6px 24px rgba(16,124,65,.10); }
+  .card .tag { align-self: flex-start; font-size: 12px; font-weight: 700; color: var(--green); background: var(--green-soft);
+               padding: 3px 10px; border-radius: 99px; margin-bottom: 12px; visibility: hidden; }
+  .card.recommended .tag { visibility: visible; }
+  .card h3 { margin: 0 0 4px; font-size: 21px; display: flex; align-items: center; gap: 10px; }
+  .card h3 svg { width: 24px; height: 24px; }
+  .card .meta { color: var(--muted); font-size: 14px; margin-bottom: 18px; min-height: 44px; }
+  .card .btn { width: 100%; font-size: 16px; padding: 13px; }
+  .card .alt { font-size: 14px; margin-top: 10px; text-align: center; }
+  .card ol { padding-left: 20px; margin: 20px 0 0; font-size: 14.5px; color: #33413a; }
+  .card ol li { margin-bottom: 7px; }
+  .card ol li b { color: var(--ink); }
+
+  /* Steps */
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; counter-reset: s; }
+  .step { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px; }
+  .step::before { counter-increment: s; content: counter(s); display: grid; place-items: center; width: 34px; height: 34px;
+                  border-radius: 50%; background: var(--green); color: #fff; font-weight: 700; margin-bottom: 12px; }
+  .step h3 { margin: 0 0 6px; font-size: 18px; }
+  .step p { margin: 0; color: var(--muted); font-size: 15px; }
+  .shot { margin-top: 26px; text-align: center; }
+  .shot img { max-width: 100%; border-radius: 12px; border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0,0,0,.08); }
+
+  /* FAQ */
+  .faq { max-width: 760px; margin: 0 auto; }
+  .search { width: 100%; padding: 14px 16px 14px 44px; font-size: 16px; border: 1.5px solid var(--line); border-radius: 10px;
+            background: var(--card) url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235c6b63' stroke-width='2'><circle cx='11' cy='11' r='7'/><path d='M20 20l-3.5-3.5'/></svg>") 14px center/20px no-repeat;
+            margin-bottom: 18px; outline: none; }
+  .search:focus { border-color: var(--green); }
+  details { background: var(--card); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 10px; }
+  summary { cursor: pointer; list-style: none; padding: 17px 52px 17px 20px; font-weight: 600; position: relative; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: "+"; position: absolute; right: 20px; top: 50%; transform: translateY(-50%); font-size: 22px; color: var(--green); font-weight: 400; }
+  details[open] summary::after { content: "–"; }
+  details .a { padding: 0 20px 18px; color: #33413a; }
+  details .a p { margin: 0 0 10px; }
+  details .a ol, details .a ul { margin: 0 0 10px; padding-left: 22px; }
+  .cat { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 26px 0 10px; }
+  .noresults { display: none; text-align: center; color: var(--muted); padding: 10px; }
+  kbd { font-family: inherit; font-size: 13px; background: #eef2f0; border: 1px solid var(--line); border-bottom-width: 2px; padding: 1px 6px; border-radius: 5px; }
+
+  .ask { max-width: 760px; margin: 30px auto 0; background: var(--green-soft); border-radius: var(--radius); padding: 28px; text-align: center; }
+  .ask h3 { margin: 0 0 6px; font-size: 20px; }
+  .ask p { margin: 0 0 18px; color: #33413a; }
+
+  footer { border-top: 1px solid var(--line); padding: 26px 0; color: var(--muted); font-size: 14px; text-align: center; background: var(--card); }
+
+  @media (max-width: 800px) {
+    .grid, .steps { grid-template-columns: 1fr; }
+    nav a:not(:last-child) { display: none; }
+    .hero { padding-top: 44px; }
+    .hero p.lead { font-size: 17px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <a class="brand" href="#">
+      <span class="logo"><svg width="18" height="18" viewBox="0 0 32 32"><path d="M8 8l16 16M24 8L8 24" stroke="white" stroke-width="4" stroke-linecap="round"/></svg></span>
+      PDF to Excel
+    </a>
+    <nav><a href="#download">Download</a><a href="#how">How to use</a><a href="#help">Help &amp; questions</a></nav>
+  </div>
+</header>
+
+<main>
+  <div class="wrap hero">
+    <h1>Turn any PDF into an Excel spreadsheet</h1>
+    <p class="lead">Tables become real rows and columns, and numbers become numbers you can add up. Locked, damaged and scanned PDFs work too.</p>
+    <a id="main-btn" class="btn" href="#download">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M6 11l6 6 6-6M5 20h14"/></svg>
+      <span id="main-btn-text">Download free</span>
+    </a>
+    <div class="sub" id="main-sub">Free · Windows, Mac and Linux</div>
+    <div class="badges">
+      <span>100% free</span><span>Works offline</span><span>Your files never leave your computer</span><span>No sign-up</span>
+    </div>
+  </div>
+
+  <section id="download">
+    <div class="wrap">
+      <h2>Download</h2>
+      <p class="section-lead">Pick your computer. Each download is one file and takes about a minute.</p>
+      <div class="grid">
+        <div class="card" data-os="windows">
+          <span class="tag">Recommended for you</span>
+          <h3><svg viewBox="0 0 24 24" fill="#0078d4"><path d="M3 5.5l7.5-1v7H3zM11.5 4.3L21 3v8.5h-9.5zM3 12.5h7.5v7L3 18.5zM11.5 12.5H21V21l-9.5-1.3z"/></svg>Windows</h3>
+          <div class="meta">Windows 10 and 11 · about 70 MB</div>
+          <a class="btn" href="https://github.com/__REPO__/releases/latest/download/PDF2Excel-Windows-Setup.exe">Download for Windows</a>
+          <ol>
+            <li>Open <b>PDF2Excel-Windows-Setup.exe</b> from your Downloads.</li>
+            <li>If a blue “Windows protected your PC” box appears, click <b>More info</b> → <b>Run anyway</b>. <a href="#q-windows">Why?</a></li>
+            <li>Click <b>Next</b> until done. Find it in the Start menu.</li>
+          </ol>
+        </div>
+
+        <div class="card" data-os="mac">
+          <span class="tag">Recommended for you</span>
+          <h3><svg viewBox="0 0 24 24" fill="#1d1d1f"><path d="M16.4 12.6c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.8-1.6 0-3.2 1-4 2.4-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.1-.8 1.5 0 1.9.8 3.2.8 1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8-.1 0-2.5-1-2.5-3.9zM14 5.5c.7-.8 1.1-1.9 1-3-1 0-2.1.6-2.8 1.4-.6.7-1.2 1.8-1 2.9 1.1.1 2.1-.5 2.8-1.3z"/></svg>Mac</h3>
+          <div class="meta">Macs with an Apple chip (M1–M4) · macOS 12+ · about 35 MB</div>
+          <a class="btn" href="https://github.com/__REPO__/releases/latest/download/PDF2Excel-Mac-AppleChip.dmg">Download for Mac</a>
+          <div class="alt">Older Mac with Intel? <a href="https://github.com/__REPO__/releases/latest/download/PDF2Excel-Mac-Intel.dmg">Download Intel version</a> · <a href="#q-macchip">Which do I have?</a></div>
+          <ol>
+            <li>Open the downloaded file and drag <b>PDF2Excel</b> into <b>Applications</b>.</li>
+            <li>Open it. If Mac says it “can’t be opened”, click <b>Done</b>.</li>
+            <li>Go to <b>System Settings → Privacy &amp; Security</b>, scroll down, click <b>Open Anyway</b>. <a href="#q-mac">Why?</a> You only do this once.</li>
+          </ol>
+        </div>
+
+        <div class="card" data-os="linux">
+          <span class="tag">Recommended for you</span>
+          <h3><svg viewBox="0 0 24 24" fill="#333"><path d="M12 2c-2.2 0-3.6 1.9-3.6 4.6 0 1.4.4 2.4.1 3.4-.4 1.4-2.6 3.6-3.1 6.2-.3 1.5.5 2.6 1.3 2.9-.2.6.1 1.6 1.4 1.9 1.2.3 2.4-.2 3.2-.2h1.4c.8 0 2 .5 3.2.2 1.3-.3 1.6-1.3 1.4-1.9.8-.3 1.6-1.4 1.3-2.9-.5-2.6-2.7-4.8-3.1-6.2-.3-1 .1-2 .1-3.4C15.6 3.9 14.2 2 12 2z"/></svg>Linux</h3>
+          <div class="meta">Ubuntu 22.04+, Debian, Fedora · about 50 MB</div>
+          <a class="btn" href="https://github.com/__REPO__/releases/latest/download/PDF2Excel-Linux.tar.gz">Download for Linux</a>
+          <ol>
+            <li>Extract <b>PDF2Excel-Linux.tar.gz</b> (double-click it).</li>
+            <li>In the extracted folder, run <kbd>./install.sh</kbd>.</li>
+            <li>Open <b>PDF to Excel</b> from your app menu.</li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="how">
+    <div class="wrap">
+      <h2>How to use it</h2>
+      <p class="section-lead">Three clicks. No settings needed.</p>
+      <div class="steps">
+        <div class="step"><h3>Add your PDF</h3><p>Click <b>Add PDF files…</b> and pick one or more PDFs. Use <b>Add folder…</b> to convert a whole folder at once.</p></div>
+        <div class="step"><h3>Click Convert to Excel</h3><p>The bar shows progress. If a PDF is locked, it asks for the password. Damaged files are repaired automatically.</p></div>
+        <div class="step"><h3>Open your spreadsheet</h3><p>Click <b>Open result</b>. The Excel file is saved next to your PDF, with the same name.</p></div>
+      </div>
+      <div class="shot"><img src="screenshot.png" alt="The PDF to Excel window with a list of PDFs, options, and a Convert to Excel button" loading="lazy" width="720"></div>
+    </div>
+  </section>
+
+  <section id="help">
+    <div class="wrap">
+      <h2>Help &amp; questions</h2>
+      <p class="section-lead">Type a word to find your answer.</p>
+      <div class="faq">
+        <input class="search" id="search" type="search" placeholder="Search questions, e.g. “password” or “scanned”" aria-label="Search questions">
+
+        <div class="cat">Installing</div>
+        <details id="q-windows"><summary>Windows says “Windows protected your PC.” Is it safe?</summary><div class="a">
+          <p>Yes. Windows shows this for new apps that haven’t been downloaded by many people yet, not because anything is wrong. To continue:</p>
+          <ol><li>Click <b>More info</b> (small text under the message).</li><li>Click <b>Run anyway</b>.</li></ol>
+          <p>If your browser itself blocks the download, click the <b>…</b> next to the download and choose <b>Keep</b>.</p></div></details>
+        <details id="q-mac"><summary>Mac says the app “can’t be opened” or is from an “unidentified developer.”</summary><div class="a">
+          <p>Mac does this for apps downloaded from outside the App Store. You only need to allow it once:</p>
+          <ol><li>Try to open PDF2Excel, then click <b>Done</b> (not Move to Trash).</li>
+          <li>Open <b>System Settings → Privacy &amp; Security</b>.</li>
+          <li>Scroll down and click <b>Open Anyway</b> next to the PDF2Excel message, then enter your Mac password.</li></ol>
+          <p>On older Macs (macOS 14 or earlier) you can instead right-click the app and choose <b>Open</b>.</p></div></details>
+        <details id="q-macchip"><summary>Which Mac version do I need — Apple chip or Intel?</summary><div class="a">
+          <p>Click the <b> menu → About This Mac</b>. If it says <b>Chip: Apple M1/M2/M3/M4…</b>, use the Apple chip download. If it says <b>Processor: Intel</b>, use the Intel download. Most Macs from 2021 or later have an Apple chip.</p></div></details>
+        <details><summary>Do I need Excel installed?</summary><div class="a">
+          <p>No. The app makes a standard <b>.xlsx</b> file. You can open it with Excel, Google Sheets, Apple Numbers or LibreOffice.</p></div></details>
+        <details><summary>How do I uninstall it?</summary><div class="a">
+          <ul><li><b>Windows:</b> Settings → Apps → Installed apps → PDF to Excel → Uninstall.</li>
+          <li><b>Mac:</b> drag PDF2Excel from Applications to the Trash.</li>
+          <li><b>Linux:</b> delete <kbd>~/.local/bin/pdf2excel</kbd> and <kbd>~/.local/share/applications/pdf2excel.desktop</kbd>.</li></ul></div></details>
+
+        <div class="cat">Using the app</div>
+        <details><summary>Where is my Excel file saved?</summary><div class="a">
+          <p>In the same folder as your PDF, with the same name (for example <b>report.pdf</b> → <b>report.xlsx</b>). Click <b>Open result</b> to open it right away. To save somewhere else, click <b>Browse…</b> next to “Save to” before converting.</p>
+          <p>If a file with that name is already open in Excel, the app saves a copy called <b>report (1).xlsx</b> instead of failing.</p></div></details>
+        <details><summary>How is the spreadsheet laid out?</summary><div class="a">
+          <p>Each PDF page gets its own sheet (tabs at the bottom: <b>Page 1</b>, <b>Page 2</b>…). Tables keep their rows and columns, headers are bold, and amounts like <b>$1,200.50</b> become real numbers you can add up.</p>
+          <p>Prefer everything on one sheet? Tick <b>Put all pages on one sheet</b> before converting.</p>
+          <p>The last tab, <b>Conversion Log</b>, lists anything the app fixed along the way. You can ignore or delete it.</p></div></details>
+        <details><summary>My PDF has a password. What do I do?</summary><div class="a">
+          <p>Just convert it. The app will ask for the password (you get 3 tries). Many “locked” PDFs only block printing or copying; those open without asking.</p></div></details>
+        <details><summary>My PDF is a scan or photo, and the sheet is empty.</summary><div class="a">
+          <p>Scanned pages are pictures, not text. To read them, the app uses a free add-on called <b>Tesseract OCR</b>. Install it once, then convert again:</p>
+          <ul><li><b>Windows:</b> download the installer from <a href="https://github.com/UB-Mannheim/tesseract/wiki" target="_blank" rel="noopener">UB-Mannheim Tesseract</a> and keep the default install folder.</li>
+          <li><b>Mac:</b> install <a href="https://brew.sh" target="_blank" rel="noopener">Homebrew</a>, then run <kbd>brew install tesseract</kbd> in Terminal.</li>
+          <li><b>Linux:</b> <kbd>sudo apt install tesseract-ocr</kbd></li></ul>
+          <p>The app finds it automatically. Make sure <b>Use OCR for scanned pages</b> is ticked.</p></div></details>
+        <details><summary>The columns came out wrong or merged together.</summary><div class="a">
+          <p>Tables drawn with lines convert best. For tables without lines, the app guesses columns from spacing, and very tight spacing can merge two columns. Try <b>Put all pages on one sheet</b> or check the <b>Conversion Log</b> tab to see which method was used on each page. You can also ask a question below and attach the PDF if it’s not private.</p></div></details>
+        <details><summary>It says the file is “not a PDF” or “too badly damaged.”</summary><div class="a">
+          <p>The app already tried four automatic repairs. The file is most likely an incomplete download, or a different file type renamed to .pdf. Download or export the PDF again and retry.</p></div></details>
+        <details><summary>Can I convert many PDFs at once?</summary><div class="a">
+          <p>Yes. Click <b>Add folder…</b> or select several files in <b>Add PDF files…</b>. Each PDF becomes its own Excel file. If one fails, the rest still convert.</p></div></details>
+        <details><summary>Are my files uploaded anywhere?</summary><div class="a">
+          <p>No. Everything happens on your own computer, and the app works without internet. Your PDFs and spreadsheets never leave your machine.</p></div></details>
+        <details><summary>Something went wrong. Where can I see details?</summary><div class="a">
+          <p>Click <b>Open log</b> in the app. If you ask a question below, copying the last few lines of that log into your message helps a lot.</p></div></details>
+
+        <p class="noresults" id="noresults">No matching questions. Ask yours below.</p>
+
+        <div class="ask">
+          <h3>Still have a question?</h3>
+          <p>Ask it here and you’ll get an answer. You’ll need a free GitHub account.</p>
+          <a class="btn" href="https://github.com/__REPO__/issues/new?labels=question&amp;title=Question:%20&amp;body=**What%20are%20you%20trying%20to%20do%3F**%0A%0A**What%20happened%20instead%3F**%0A%0A**Your%20computer%3A**%20Windows%20%2F%20Mac%20%2F%20Linux%0A" target="_blank" rel="noopener">Ask a question</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>PDF to Excel · Free and open source · <a href="https://github.com/__REPO__/releases/latest">All downloads &amp; versions</a></footer>
+
+<script>
+(function () {
+  // Highlight the right download for this visitor's computer.
+  var ua = navigator.userAgent || "", plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+  var os = /Win/i.test(plat + ua) ? "windows" : /Mac/i.test(plat + ua) && !/iPhone|iPad/i.test(ua) ? "mac"
+         : /Linux|X11/i.test(plat + ua) && !/Android/i.test(ua) ? "linux" : null;
+  var names = { windows: "Windows", mac: "Mac", linux: "Linux" };
+  if (os) {
+    var card = document.querySelector('.card[data-os="' + os + '"]');
+    card.classList.add("recommended");
+    card.parentNode.insertBefore(card, card.parentNode.firstChild);
+    var main = document.getElementById("main-btn");
+    main.href = card.querySelector(".btn").href;
+    document.getElementById("main-btn-text").textContent = "Download for " + names[os];
+    document.getElementById("main-sub").innerHTML = 'Free · <a href="#download">Other computers</a>';
+  } else {
+    document.getElementById("main-sub").textContent = "This app runs on Windows, Mac and Linux computers — open this page on one to download.";
+  }
+
+  // Question search.
+  var input = document.getElementById("search");
+  var items = Array.prototype.slice.call(document.querySelectorAll(".faq details"));
+  var cats = Array.prototype.slice.call(document.querySelectorAll(".faq .cat"));
+  input.addEventListener("input", function () {
+    var words = input.value.toLowerCase().split(/\s+/).filter(Boolean), shown = 0;
+    items.forEach(function (d) {
+      var text = d.textContent.toLowerCase();
+      var hit = words.every(function (w) { return text.indexOf(w) !== -1; });
+      d.style.display = hit ? "" : "none";
+      d.open = words.length > 0 && hit && shown < 2;
+      if (hit) shown++;
+    });
+    cats.forEach(function (c) { c.style.display = words.length ? "none" : ""; });
+    document.getElementById("noresults").style.display = shown ? "none" : "block";
+  });
+
+  // Open a question linked directly (e.g. #q-mac).
+  function openHash() { var el = location.hash && document.querySelector(location.hash); if (el && el.tagName === "DETAILS") el.open = true; }
+  window.addEventListener("hashchange", openHash); openHash();
+})();
+</script>
+</body>
+</html>

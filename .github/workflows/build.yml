@@ -1,0 +1,106 @@
+name: Build & publish
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest }
+          - { os: macos-latest,      mac_arch: AppleChip }
+          - { os: macos-15-intel,    mac_arch: Intel }
+          - { os: ubuntu-22.04 }
+    runs-on: ${{ matrix.os }}
+    env:
+      MAC_ARCH: ${{ matrix.mac_arch }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -q tests
+      - run: python build.py
+
+      - name: Smoke-test the built app
+        shell: bash
+        run: |
+          python -c "import sys; sys.path.insert(0,'tests'); from pathlib import Path; from test_converter import make_table_pdf; make_table_pdf(Path('smoke.pdf'),1)"
+          if [ "$RUNNER_OS" = "macOS" ]; then BIN=dist/PDF2Excel.app/Contents/MacOS/PDF2Excel; \
+          elif [ "$RUNNER_OS" = "Windows" ]; then BIN=dist/PDF2Excel.exe; else BIN=dist/PDF2Excel; fi
+          "$BIN" smoke.pdf -o smoke.xlsx -q
+          test -s smoke.xlsx
+
+      - name: Windows installer
+        if: runner.os == 'Windows'
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" packaging\windows-installer.iss
+      - name: macOS disk image
+        if: runner.os == 'macOS'
+        run: packaging/make-dmg.sh
+      - name: Linux package
+        if: runner.os == 'Linux'
+        run: packaging/make-linux-package.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.os }}
+          path: |
+            dist/PDF2Excel-Windows-Setup.exe
+            dist/PDF2Excel-Mac-*.dmg
+            dist/PDF2Excel-Linux.tar.gz
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: out/*
+          make_latest: true
+          body: |
+            **Download page:** https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+
+            | Computer | File |
+            |---|---|
+            | Windows 10/11 | PDF2Excel-Windows-Setup.exe |
+            | Mac with Apple chip (M1–M4) | PDF2Excel-Mac-AppleChip.dmg |
+            | Mac with Intel | PDF2Excel-Mac-Intel.dmg |
+            | Linux | PDF2Excel-Linux.tar.gz |
+
+  pages:
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cp screenshot.png site/
+          sed -i "s|__REPO__|${{ github.repository }}|g" site/index.html
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

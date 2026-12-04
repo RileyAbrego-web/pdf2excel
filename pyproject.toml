@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pdf2excel"
+version = "1.0.0"
+description = "Convert PDFs to Excel with automatic error recovery"
+requires-python = ">=3.9"
+dependencies = ["pdfplumber>=0.11", "pypdf>=4.0", "pypdfium2>=4.0", "openpyxl>=3.1", "cryptography>=42"]
+
+[project.scripts]
+pdf2excel = "pdf2excel.__main__:main"
+
+[tool.setuptools]
+packages = ["pdf2excel"]
