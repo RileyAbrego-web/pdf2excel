@@ -17,7 +17,7 @@ Direct links (always the latest version):
 | Mac (Intel) | https://github.com/RileyAbrego-web/pdf2excel/releases/latest/download/PDF2Excel-Mac-Intel.dmg |
 | Linux | https://github.com/RileyAbrego-web/pdf2excel/releases/latest/download/PDF2Excel-Linux.tar.gz |
 
-To publish a new version, push a tag such as `v1.0.1`. GitHub Actions tests and builds all four installers, attaches them to a Release, and refreshes the download page, so the links above keep working.
+To publish a new version, bump `version` in `pyproject.toml` and push to `main`. GitHub Actions tests and builds all four installers, attaches them to a Release, and refreshes the download page, so the links above keep working.
 
 **Optional:** to read scanned (image-only) PDFs, install [Tesseract OCR](https://github.com/tesseract-ocr/tesseract). The app finds it automatically.
 

@@ -7,6 +7,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     strategy:
@@ -60,18 +64,25 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Every push to main publishes/refreshes the release for the version in pyproject.toml.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+      - id: ver
+        run: echo "tag=v$(grep -m1 '^version' pyproject.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
           path: out
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: PDF to Excel ${{ steps.ver.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           files: out/*
           make_latest: true
           body: |
@@ -86,6 +97,7 @@ jobs:
 
   pages:
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    needs: release
     runs-on: ubuntu-latest
     permissions:
       pages: write
