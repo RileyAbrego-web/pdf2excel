@@ -5,6 +5,8 @@ import sys
 
 
 def main() -> int:
+    import multiprocessing
+    multiprocessing.freeze_support()
     args = sys.argv[1:]
     wants_cli = any(a.startswith("-") for a in args) or (
         args and sys.stdout is not None and sys.stdout.isatty())

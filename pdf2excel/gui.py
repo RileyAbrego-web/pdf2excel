@@ -7,12 +7,15 @@ import queue
 import subprocess
 import sys
 import threading
+import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from . import __version__
-from .converter import ConversionError, Cancelled, convert, log_file_path, setup_logging
+from .converter import ConversionError, Cancelled, log_file_path, setup_logging
+from .supervisor import convert_supervised
+from .cli import plan_outputs
 
 
 def open_path(path: Path) -> None:
@@ -43,9 +46,44 @@ class App(tk.Tk):
         self.use_ocr = tk.BooleanVar(value=True)
         self.out_dir = tk.StringVar(value="")
 
+        self._closing = False
+        self._pending_password = None
         self._build()
         self._add_files(initial_files)
-        self.after(100, self._poll)
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
+        self._poll_id = self.after(100, self._poll)
+
+    def destroy(self):
+        try:
+            self.after_cancel(self._poll_id)
+        except (tk.TclError, AttributeError, ValueError):
+            pass
+        self._closing = True
+        self.cancel.set()  # never leave a worker running behind a closed window
+        super().destroy()
+
+    def _on_close(self):
+        """Closing mid-conversion: stop the worker, save nothing half-done, then quit."""
+        if self.worker and self.worker.is_alive():
+            if not messagebox.askyesno(
+                    "Stop conversion?",
+                    "A conversion is still running.\n\nStop it and close? Files already "
+                    "finished are kept; the one in progress is not saved.", parent=self):
+                return
+            self._closing = True
+            self.cancel.set()
+            if self._pending_password is not None:   # unblock a waiting password prompt
+                self._pending_password.set()
+            self.status.configure(text="Stopping…")
+            self._wait_then_close(time.monotonic())
+        else:
+            self.destroy()
+
+    def _wait_then_close(self, started):
+        if self.worker and self.worker.is_alive() and time.monotonic() - started < 10:
+            self.after(100, self._wait_then_close, started)
+        else:
+            self.destroy()
 
     # ---------- layout ----------
     def _build(self):
@@ -96,7 +134,12 @@ class App(tk.Tk):
     def _add_files(self, paths):
         for p in paths:
             p = Path(p)
-            items = sorted(x for x in p.iterdir() if x.suffix.lower() == ".pdf") if p.is_dir() else [p]
+            try:
+                items = sorted(x for x in p.iterdir() if x.is_file() and x.suffix.lower() == ".pdf") \
+                    if p.is_dir() else [p]
+            except OSError as exc:
+                messagebox.showwarning("PDF to Excel", f"Can't open folder {p}:\n{exc}")
+                continue
             for item in items:
                 if item not in self.files:
                     self.files.append(item)
@@ -104,7 +147,11 @@ class App(tk.Tk):
 
     def _choose_files(self):
         self._add_files(filedialog.askopenfilenames(
-            title="Choose PDF files", filetypes=[("PDF files", "*.pdf"), ("All files", "*.*")]))
+            title="Choose files", filetypes=[
+                ("PDF files", "*.pdf *.PDF"),
+                ("All supported", "*.pdf *.PDF *.png *.jpg *.jpeg *.tif *.tiff *.bmp *.gif *.webp "
+                                  "*.csv *.txt *.html *.htm *.docx *.xlsx *.zip *.gz"),
+                ("All files", "*.*")]))
 
     def _choose_folder(self):
         d = filedialog.askdirectory(title="Choose a folder of PDFs")
@@ -117,6 +164,8 @@ class App(tk.Tk):
             self.out_dir.set(d)
 
     def _clear(self):
+        if self.worker and self.worker.is_alive():
+            return
         self.files.clear()
         self.listbox.delete(0, "end")
 
@@ -152,28 +201,35 @@ class App(tk.Tk):
         """Called from the worker thread; asks on the UI thread and waits."""
         answer: dict = {}
         done = threading.Event()
+        self._pending_password = done
         self.events.put(("password", name, attempt, answer, done))
         done.wait()
+        self._pending_password = None
+        if self.cancel.is_set():
+            return None
         return answer.get("pw")
 
     def _run(self, files, out_dir, opts):
         ok = failed = 0
+        plan = plan_outputs(files, out_dir)
         for i, pdf in enumerate(files, 1):
+            if self.cancel.is_set():
+                break
             self.events.put(("log", f"▶ {pdf.name}"))
-            out = (out_dir / (pdf.stem + ".xlsx")) if out_dir else None
+            out = plan[pdf]
 
             def progress(done, total, msg, i=i, n=len(files)):
                 self.events.put(("progress", ((i - 1) + done / max(total, 1)) / n * 100,
                                  f"[{i}/{n}] {pdf.name}: {msg}"))
             try:
-                report = convert(
+                report = convert_supervised(
                     pdf, out, progress=progress, cancel=self.cancel,
                     password_callback=lambda a, name=pdf.name: self._ask_password_threadsafe(name, a),
                     **opts)
                 ok += 1
                 self.events.put(("done_file", report))
             except Cancelled:
-                self.events.put(("log", "  Cancelled."))
+                self.events.put(("log", "  Stopped. Nothing was saved for this file."))
                 break
             except ConversionError as exc:
                 failed += 1
@@ -195,6 +251,9 @@ class App(tk.Tk):
                     self.status.configure(text=ev[2])
                 elif kind == "password":
                     _, name, attempt, answer, done = ev
+                    if self._closing or self.cancel.is_set():
+                        done.set()
+                        continue
                     msg = f"'{name}' is password-protected.\nEnter its password:" if attempt == 1 \
                         else f"Wrong password for '{name}'. Try again:"
                     answer["pw"] = simpledialog.askstring("Password needed", msg, show="•", parent=self)
@@ -213,7 +272,13 @@ class App(tk.Tk):
                         self.open_btn.configure(state="normal")
         except queue.Empty:
             pass
-        self.after(100, self._poll)
+        except Exception as exc:  # noqa: BLE001 - the window must survive anything
+            self._write(f"Internal display error (ignored): {exc}")
+        if not self._closing or (self.worker and self.worker.is_alive()):
+            try:
+                self._poll_id = self.after(100, self._poll)
+            except tk.TclError:
+                pass
 
 
 def main(files=()):

@@ -36,6 +36,21 @@ PDF2Excel locked.pdf --password secret
 
 **What's in the workbook:** one sheet per page, or one sheet for everything. Tables keep their rows and columns, header rows are bold, and other text stays in reading order. Amounts such as `$1,200.50`, `(45)` and `12%` become real numbers; IDs with leading zeros, like `007`, stay text. A **Conversion Log** sheet lists the method used on each page and every fix the app made.
 
+## What it can open
+
+PDFs, of course, but it identifies files by their contents, not their names, so it also handles:
+
+| File | What happens |
+|---|---|
+| Image (PNG, JPG, TIFF, BMP, GIF, WEBP) or a renamed one | Converted to PDF and read with OCR |
+| CSV / TSV / text, any encoding | Imported directly; columns detected |
+| Web page (HTML), e.g. a failed download saved as .pdf | Its tables are imported, and you're told the download probably failed |
+| Word (.docx) | Its tables and paragraphs are imported |
+| Excel (.xlsx) | Copied, since it's already a spreadsheet |
+| ZIP of PDFs | All PDFs inside go into one workbook; any unreadable ones are skipped and listed |
+| gzip / base64 / e-mail-wrapped PDF | Unwrapped automatically |
+| Old .doc/.xls, RTF, random binary data | Clear message saying what the file is and how to fix it |
+
 ## How it fixes errors on its own
 
 | Problem | What the app does |
@@ -46,6 +61,12 @@ PDF2Excel locked.pdf --password secret
 | Scanned page | Runs OCR (lowering resolution if memory runs out). Without Tesseract, it tells you how to enable OCR. |
 | One page crashes the parser | Logs that page and continues with the rest. |
 | Unexpected internal error | Re-runs the whole file once in safe mode (text only). |
+| PDF structure destroyed | Rescues the text with PDFium, then pypdf, then a raw scan of the content streams. |
+| "PDF bomb" (a page that inflates to a huge drawing) | Detected up front; that page is read in fast text mode. |
+| A page freezes or crashes the reader | Every conversion runs in a supervised worker process. If a page freezes (2 min without progress) or crashes, the worker is restarted and that page is read in fast text mode. The window never goes down with it. |
+| Window closed, Cancel, Ctrl+C or a forced quit mid-conversion | The worker stops at once. Saves are atomic, so you never get a half-written .xlsx, and temp files are cleaned up. |
+| The app's own background process can't start | Converts directly in the main process instead. |
+| Broken installation | Says "reinstall the app" instead of blaming your PDF. |
 | Excel file already open or locked | Saves as `name (1).xlsx`, and so on. If the folder isn't writable, saves to Documents, Desktop or home. |
 | Excel limits | Removes illegal characters, shortens cells over 32,767 characters, fixes invalid or duplicate sheet names, and continues on a new sheet past 1,048,576 rows. |
 | PDF text starting with `=` | Stored as text so it never runs as a formula. |
@@ -58,7 +79,10 @@ You only see an error when every fallback has failed, and the message explains i
 ```
 pip install -r requirements-dev.txt
 python run.py                 # run from source
-python -m pytest -q tests     # 21 tests: real broken/encrypted/scanned PDFs
+python -m pytest -q tests     # 58 tests: broken/encrypted/scanned PDFs, wrong formats,
+                              # freezes, crashes, cancel/close, disk full, repeated runs
+xvfb-run -a python tools/gui_check.py      # drives the real window (close/cancel mid-conversion)
+python tools/fuzz.py --count 600           # random corruption fuzzing (must end with 0 crashes/hangs)
 python build.py               # standalone app in dist/
 ```
 

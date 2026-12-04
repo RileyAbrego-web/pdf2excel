@@ -42,6 +42,9 @@ EXCEL_MAX_ROWS = 1_048_576
 EXCEL_MAX_COLS = 16_384
 EXCEL_MAX_CELL_CHARS = 32_767
 MAX_PASSWORD_ATTEMPTS = 3
+MAX_PAGES = 20_000
+MAX_PAGE_CONTENT = 25_000_000   # bytes of drawing commands before a page uses fast text mode
+TEMP_PREFIX = ".~pdf2excel-"
 
 Row = List[object]
 Table = List[Row]
@@ -60,6 +63,10 @@ class PasswordRequired(ConversionError):
 
 class Cancelled(ConversionError):
     pass
+
+
+class DamagedPDF(ConversionError):
+    """Raised when the PDF structure can't be opened; text salvage may still work."""
 
 
 @dataclass
@@ -124,20 +131,33 @@ def _is_password_error(exc: BaseException) -> bool:
     return False
 
 
+def _is_install_problem(exc: BaseException) -> bool:
+    """True when the failure is a broken installation, not a broken PDF."""
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        text = str(exc)
+        if isinstance(exc, ImportError) or "dlopen(" in text or "DLL load failed" in text \
+                or "cannot open shared object" in text:
+            return True
+        exc = exc.__cause__ or exc.__context__
+    return False
+
+
 def _validate_input(path: Path) -> None:
     if not path.exists():
         raise ConversionError(f"The file '{path}' does not exist.")
     if path.is_dir():
         raise ConversionError(f"'{path}' is a folder, not a PDF file.")
-    if path.stat().st_size == 0:
-        raise ConversionError(f"'{path.name}' is empty (0 bytes).")
-    with open(path, "rb") as fh:
-        head = fh.read(1024 * 64)
-    if b"%PDF" not in head:
-        raise ConversionError(
-            f"'{path.name}' is not a PDF (no PDF header found). "
-            "If it is a scan or image, save it as PDF first."
-        )
+    try:
+        with open(path, "rb") as fh:
+            fh.read(1)
+    except PermissionError:
+        raise ConversionError(f"No permission to read '{path.name}'. Copy it to your "
+                              "Documents folder or check its permissions, then try again.")
+    except OSError as exc:
+        raise ConversionError(f"'{path.name}' could not be read: {exc.strerror or exc}. "
+                              "If it is on a network drive or USB stick, copy it locally first.")
 
 
 def _repair_with_pypdf(src: Path, password: str, workdir: Path) -> Path:
@@ -247,6 +267,8 @@ def _open_pdf(path: Path, password: str):
         n = len(pdf.pages)  # forces the page tree to parse
         if n == 0:
             raise ValueError("document has no pages")
+        if n > MAX_PAGES:
+            raise ValueError(f"document claims {n} pages (limit {MAX_PAGES})")
     except Exception:
         pdf.close()
         raise
@@ -288,6 +310,11 @@ def open_document(
                     ) from exc
                 pw = new_pw
                 continue
+            if _is_install_problem(exc):
+                raise ConversionError(
+                    "A part of the PDF to Excel app failed to load, so no PDF can be read. "
+                    "Please reinstall the app from the download page. "
+                    f"(Technical detail: {str(exc).splitlines()[0][:200]})") from exc
             first_error = exc
             break
 
@@ -311,7 +338,7 @@ def open_document(
             errors.append(f"{fn.__name__}: {exc}")
             log.debug("repair %s failed", fn.__name__, exc_info=True)
 
-    raise ConversionError(
+    raise DamagedPDF(
         f"'{path.name}' is too badly damaged to read, even after 4 automatic repair "
         "attempts. Try re-downloading it or re-exporting it from the original program.\n"
         "Details: " + " | ".join(errors)
@@ -634,8 +661,20 @@ def _fallback_dirs() -> List[Path]:
     return [home / "Documents", home / "Desktop", home, Path(tempfile.gettempdir())]
 
 
+def _clean_stale_temps(folder: Path, max_age: float = 600) -> None:
+    import time
+    try:
+        for p in folder.glob(TEMP_PREFIX + "*"):
+            if time.time() - p.stat().st_mtime > max_age:
+                p.unlink()
+    except OSError:
+        pass
+
+
 def safe_save(wb, target: Path, report: Report) -> Path:
-    """Save atomically; recover from locked files, missing or read-only folders."""
+    """Save atomically; recover from locked files, missing or read-only folders.
+    *wb* is an openpyxl Workbook or a callable that writes to a given path."""
+    write = wb if callable(wb) else wb.save
     candidates: List[Path] = [target]
     for n in range(1, 20):
         candidates.append(target.with_name(f"{target.stem} ({n}){target.suffix}"))
@@ -644,16 +683,19 @@ def safe_save(wb, target: Path, report: Report) -> Path:
     last_error: Optional[BaseException] = None
     for path in candidates:
         try:
+            if path.exists() and path.is_dir():
+                raise IsADirectoryError(f"'{path}' is a folder")
             path.parent.mkdir(parents=True, exist_ok=True)
-            fd, tmp = tempfile.mkstemp(suffix=".xlsx", dir=str(path.parent))
+            _clean_stale_temps(path.parent)
+            fd, tmp = tempfile.mkstemp(prefix=TEMP_PREFIX, suffix=".xlsx", dir=str(path.parent))
             os.close(fd)
             try:
-                wb.save(tmp)
+                write(tmp)
                 os.replace(tmp, path)
             finally:
                 if os.path.exists(tmp):
                     os.unlink(tmp)
-        except (PermissionError, OSError) as exc:
+        except (PermissionError, OSError) as exc:  # incl. disk full, read-only, too-long path
             last_error = exc
             log.info("could not save to %s: %s", path, exc)
             continue
@@ -678,13 +720,84 @@ SAFE_STRATEGIES = [("layout text", strat_layout_text), ("plain text", strat_plai
 
 
 def default_output_path(pdf_path: Path) -> Path:
-    return pdf_path.with_suffix(".xlsx")
+    from .cli import output_stem
+    return pdf_path.with_name(output_stem(pdf_path) + ".xlsx")
 
 
-def _extract_page(pdf, idx, opened_path, pw, workdir, report, strategies, ocr):
-    page = pdf.pages[idx]
-    pno = idx + 1
+def _content_size(page, cap: int) -> int:
+    """Decompressed size of a page's drawing commands, counting no further than *cap*."""
+    import zlib
+    from pdfminer.pdftypes import PDFStream, resolve1
+
+    total = 0
     try:
+        contents = page.page_obj.contents or []
+    except Exception:  # noqa: BLE001
+        return 0
+    for ref in contents:
+        try:
+            st = resolve1(ref)
+            if not isinstance(st, PDFStream):
+                continue
+            raw = st.rawdata
+            if raw is None:
+                total += len(st.data or b"")
+                continue
+            names = [getattr(f, "name", str(f)) for f, _ in st.get_filters()]
+            if names[:1] == ["FlateDecode"]:
+                d, buf = zlib.decompressobj(), raw
+                while buf and total <= cap:
+                    total += len(d.decompress(buf, 1 << 20))
+                    buf = d.unconsumed_tail
+            else:
+                total += len(raw)
+        except Exception:  # noqa: BLE001
+            continue
+        if total > cap:
+            break
+    return total
+
+
+def _fast_text_blocks(opened_path, idx, pw):
+    from .salvage import pdfium_page_text
+    rows = _split_layout_lines(pdfium_page_text(opened_path, idx, pw).splitlines())
+    return [Block(0, rows, any(len(r) > 1 for r in rows))] if rows else []
+
+
+def _test_hooks(idx):
+    """Fault injection for the stability test-suite (env vars, never set in normal use)."""
+    if os.environ.get("PDF2EXCEL_TEST_HANG_PAGE") == str(idx + 1):
+        import time
+        time.sleep(3600)
+    if os.environ.get("PDF2EXCEL_TEST_CRASH_PAGE") == str(idx + 1):
+        os._exit(139)  # simulate a hard crash (e.g. segfault in a native library)
+
+
+def _extract_page(pdf, idx, opened_path, pw, workdir, report, strategies, ocr, skip_pages=()):
+    pno = idx + 1
+    if idx in skip_pages:
+        try:
+            blocks = _fast_text_blocks(opened_path, idx, pw)
+        except Exception as exc:  # noqa: BLE001
+            report.add("ERROR", f"Page skipped: it crashed the reader and fast mode failed ({exc}).", pno)
+            report.methods[pno] = "skipped"
+            return []
+        report.methods[pno] = "fast text (after crash/freeze)"
+        return blocks
+    _test_hooks(idx)
+    page = pdf.pages[idx]
+    try:
+        size = _content_size(page, MAX_PAGE_CONTENT)
+        if size > MAX_PAGE_CONTENT:
+            report.add("FIXED", f"Page has an abnormally large drawing (over "
+                                f"{MAX_PAGE_CONTENT // 1_000_000} MB, possibly a 'PDF bomb'); "
+                                "read it in fast text mode to avoid freezing.", pno)
+            report.methods[pno] = "fast text (oversized page)"
+            try:
+                return _fast_text_blocks(opened_path, idx, pw)
+            except Exception as exc:  # noqa: BLE001
+                report.add("ERROR", f"Fast text mode failed too ({exc}).", pno)
+                return []
         scanned = page_looks_scanned(page)
         if scanned and ocr:
             try:
@@ -715,6 +828,16 @@ def _extract_page(pdf, idx, opened_path, pw, workdir, report, strategies, ocr):
                     report.add("FIXED", f"Used '{name}' after: {'; '.join(errors)}", pno)
                 report.methods[pno] = name
                 return blocks
+        if errors:
+            try:  # every pdfplumber strategy failed: try PDFium on this page
+                blocks = _fast_text_blocks(opened_path, idx, pw)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"PDFium: {exc}")
+                blocks = []
+            if blocks:
+                report.add("FIXED", "Read with the PDFium engine after: " + "; ".join(errors), pno)
+                report.methods[pno] = "PDFium text"
+                return blocks
         report.methods[pno] = "none (empty)"
         if errors:
             report.add("ERROR", "Could not read this page: " + "; ".join(errors), pno)
@@ -728,50 +851,121 @@ def _extract_page(pdf, idx, opened_path, pw, workdir, report, strategies, ocr):
             pass
 
 
-def _convert_once(src, out, password, password_callback, single_sheet, ocr,
-                  progress, cancel, report, safe_mode):
+def _new_workbook(report):
     from openpyxl import Workbook
+
+    wb = Workbook()
+    wb.remove(wb.active)
+    return wb, SheetWriter(wb, report)
+
+
+def _write_pages(writer, pages, single_sheet, report):
+    """pages: iterable of (label, blocks)."""
+    combined = _SpillingSheet(writer, "All Pages") if single_sheet else None
+    for label, blocks in pages:
+        if combined is not None:
+            if blocks:
+                combined.blank()
+                combined.append([f"— {label} —"], bold=True)
+                _write_blocks(combined, blocks, report)
+        else:
+            sheet = _SpillingSheet(writer, label)
+            if blocks:
+                _write_blocks(sheet, blocks, report)
+            else:
+                sheet.append(["(no extractable content on this page)"])
+            sheet.finish()
+    if combined is not None:
+        if combined.row == 0:
+            combined.append(["(no extractable content)"])
+        combined.finish()
+
+
+def _check_cancel(cancel):
+    if cancel is not None and cancel.is_set():
+        raise Cancelled("Conversion cancelled. Nothing was saved.")
+
+
+def _convert_once(src, out, password, password_callback, single_sheet, ocr,
+                  progress, cancel, report, safe_mode, skip_pages=()):
+    from . import inputs
 
     with tempfile.TemporaryDirectory(prefix="pdf2excel_") as tmp:
         workdir = Path(tmp)
-        pdf, pw = open_document(src, report, workdir, password, password_callback)
-        opened_path = Path(pdf.stream.name) if hasattr(pdf.stream, "name") else src
-        try:
-            total = len(pdf.pages)
-            report.pages = total
-            wb = Workbook()
-            wb.remove(wb.active)
-            writer = SheetWriter(wb, report)
-            strategies = SAFE_STRATEGIES if safe_mode else STRATEGIES
-            combined = _SpillingSheet(writer, "All Pages") if single_sheet else None
-            for idx in range(total):
-                if cancel is not None and cancel.is_set():
-                    raise Cancelled("Conversion cancelled.")
-                if progress:
-                    progress(idx, total, f"Reading page {idx + 1} of {total}")
-                blocks = _extract_page(pdf, idx, opened_path, pw, workdir,
-                                       report, strategies, ocr)
-                if combined is not None:
-                    if blocks:
-                        combined.blank()
-                        combined.append([f"— Page {idx + 1} —"], bold=True)
-                        _write_blocks(combined, blocks, report)
-                else:
-                    sheet = _SpillingSheet(writer, f"Page {idx + 1}")
-                    if blocks:
-                        _write_blocks(sheet, blocks, report)
-                    else:
-                        sheet.append(["(no extractable content on this page)"])
-                    sheet.finish()
-            if combined is not None:
-                combined.finish()
-            _write_log_sheet(writer, report)
-            if progress:
-                progress(total, total, "Saving Excel file")
-            report.output = safe_save(wb, out, report)
+        prepared = inputs.prepare(src, workdir)
+        for level, msg in prepared.notes:
+            report.add(level, msg)
+        _check_cancel(cancel)
+
+        if prepared.xlsx is not None:                     # already Excel: copy through
+            report.pages = 0
+            report.output = safe_save(lambda p: shutil.copyfile(prepared.xlsx, p), out, report)
             return report
-        finally:
-            pdf.close()
+
+        wb, writer = _new_workbook(report)
+        if prepared.sheets is not None:                   # CSV / text / HTML / Word
+            report.pages = len(prepared.sheets)
+            if progress:
+                progress(0, 1, f"Importing {prepared.kind}")
+            _write_pages(writer, prepared.sheets, False, report)
+        else:
+            try:
+                pdf, pw = open_document(prepared.pdf, report, workdir, password, password_callback)
+            except DamagedPDF as exc:
+                pdf = None
+                _salvage_into(writer, prepared.pdf, password or "", single_sheet, report, exc)
+            if pdf is not None:
+                opened_path = Path(pdf.stream.name) if hasattr(pdf.stream, "name") else prepared.pdf
+                try:
+                    total = len(pdf.pages)
+                    report.pages = total
+                    strategies = SAFE_STRATEGIES if safe_mode else STRATEGIES
+
+                    def pages():
+                        for idx in range(total):
+                            _check_cancel(cancel)
+                            if progress:
+                                progress(idx, total, f"Reading page {idx + 1} of {total}")
+                            yield f"Page {idx + 1}", _extract_page(
+                                pdf, idx, opened_path, pw, workdir, report, strategies,
+                                ocr, skip_pages)
+
+                    _write_pages(writer, pages(), single_sheet, report)
+                finally:
+                    pdf.close()
+        _check_cancel(cancel)
+        _write_log_sheet(writer, report)
+        if progress:
+            progress(max(report.pages, 1), max(report.pages, 1), "Saving Excel file")
+        _check_cancel(cancel)
+        report.output = safe_save(wb, out, report)
+        return report
+
+
+def _salvage_into(writer, pdf_path, password, single_sheet, report, exc):
+    from .salvage import salvage_pages
+
+    texts, method = salvage_pages(pdf_path, password)
+    if not texts:
+        raise exc
+    report.add("FIXED", f"PDF structure was beyond repair, but its text was rescued with the "
+                        f"{method}. Table layout may be simplified.")
+    report.pages = len(texts)
+    pages = []
+    for i, t in enumerate(texts):
+        rows = _split_layout_lines(t.splitlines())
+        pages.append((f"Page {i + 1}", [Block(0, rows, any(len(r) > 1 for r in rows))] if rows else []))
+    _write_pages(writer, pages, single_sheet, report)
+
+
+def _clean_stale_workdirs(max_age: float = 6 * 3600) -> None:
+    import time
+    for d in Path(tempfile.gettempdir()).glob("pdf2excel_*"):
+        try:
+            if d.is_dir() and "fuzz" not in d.name and time.time() - d.stat().st_mtime > max_age:
+                shutil.rmtree(d, ignore_errors=True)
+        except OSError:
+            pass
 
 
 def convert(
@@ -784,19 +978,27 @@ def convert(
     ocr: bool = True,
     progress: Optional[ProgressFn] = None,
     cancel: Optional[threading.Event] = None,
+    skip_pages: Iterable[int] = (),
 ) -> Report:
-    """Convert a PDF to .xlsx. Returns a Report; raises ConversionError only
-    when every recovery path has failed."""
+    """Convert a PDF (or image/CSV/HTML/Word/ZIP of PDFs) to .xlsx in this
+    process. Returns a Report; raises ConversionError only when every
+    recovery path has failed. GUI/CLI use supervisor.convert_supervised,
+    which adds crash and freeze protection around this."""
     src = Path(pdf_path).expanduser().resolve()
     out = Path(output_path).expanduser() if output_path else default_output_path(src)
     if out.suffix.lower() != ".xlsx":
-        out = out.with_suffix(".xlsx")
+        known = ("", ".pdf", ".xls", ".csv", ".txt", ".png", ".jpg", ".jpeg", ".tif", ".tiff")
+        out = out.with_suffix(".xlsx") if out.suffix.lower() in known else out.with_name(out.name + ".xlsx")
+    if out.resolve() == src:
+        out = out.with_name(out.stem + " (converted).xlsx")
     _validate_input(src)
+    _clean_stale_workdirs()
+    skip = set(skip_pages)
 
     report = Report(source=src)
     try:
         return _convert_once(src, out, password, password_callback, single_sheet,
-                             ocr, progress, cancel, report, safe_mode=False)
+                             ocr, progress, cancel, report, safe_mode=False, skip_pages=skip)
     except ConversionError:
         raise
     except Exception as exc:  # noqa: BLE001 - last-resort self-healing
@@ -807,7 +1009,7 @@ def convert(
         try:
             return _convert_once(src, out, password, password_callback, single_sheet,
                                  ocr=False, progress=progress, cancel=cancel,
-                                 report=safe_report, safe_mode=True)
+                                 report=safe_report, safe_mode=True, skip_pages=skip)
         except ConversionError:
             raise
         except Exception as exc2:  # noqa: BLE001

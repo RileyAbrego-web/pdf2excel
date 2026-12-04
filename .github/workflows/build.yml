@@ -29,8 +29,19 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r requirements-dev.txt
+      # Prebuilt wheels only for native packages: a source build of cryptography links the
+      # system OpenSSL, which clashes with the one PyInstaller bundles (seen on Intel Macs).
+      - run: pip install --only-binary=cryptography,pypdfium2,pillow -r requirements-dev.txt
+      - name: Install OCR + virtual display (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q tesseract-ocr xvfb
       - run: python -m pytest -q tests
+      - name: Window checks (close/cancel mid-conversion)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a python tools/gui_check.py
+      - name: Fuzz round (80 random corruptions + wrong formats)
+        if: runner.os == 'Linux'
+        run: python tools/fuzz.py --count 80 --seed ${{ github.run_number }} --jobs 4
       - run: python build.py
 
       - name: Smoke-test the built app
@@ -41,6 +52,13 @@ jobs:
           elif [ "$RUNNER_OS" = "Windows" ]; then BIN=dist/PDF2Excel.exe; else BIN=dist/PDF2Excel; fi
           "$BIN" smoke.pdf -o smoke.xlsx -q
           test -s smoke.xlsx
+          # the packaged app must survive a crashing page (restarts its worker)
+          PDF2EXCEL_TEST_CRASH_PAGE=1 "$BIN" smoke.pdf -o crash.xlsx -q
+          test -s crash.xlsx
+          # and handle a wrong-format file
+          printf 'Name,Qty\nBolt,10\nNut,25\n' > notreally.pdf
+          "$BIN" notreally.pdf -o csv.xlsx -q
+          test -s csv.xlsx
 
       - name: Windows installer
         if: runner.os == 'Windows'

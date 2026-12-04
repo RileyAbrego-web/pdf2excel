@@ -166,11 +166,13 @@ def test_junk_prefix_and_truncated_tail(tmp_path):
     assert report.output.exists()
 
 
-def test_not_a_pdf(tmp_path):
+def test_text_file_named_pdf_is_imported(tmp_path):
     f = tmp_path / "fake.pdf"
     f.write_text("hello, I am a text file")
-    with pytest.raises(ConversionError, match="not a PDF"):
-        convert(f)
+    report = convert(f)
+    assert any("not a PDF" in e.message for e in report.fixes)
+    _, sheets = sheet_values(report.output)
+    assert sheets["Data"][0][0] == "hello, I am a text file"
 
 
 def test_missing_and_empty(tmp_path):

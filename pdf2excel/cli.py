@@ -8,7 +8,8 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .converter import ConversionError, convert, log_file_path, setup_logging
+from .converter import ConversionError, Cancelled, log_file_path, setup_logging
+from .supervisor import convert_supervised
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -32,10 +33,40 @@ def expand_inputs(items) -> list:
     for item in items:
         path = Path(item).expanduser()
         if path.is_dir():
-            files += sorted(p for p in path.iterdir() if p.suffix.lower() == ".pdf")
+            files += sorted(p for p in path.iterdir() if p.is_file() and p.suffix.lower() == ".pdf")
         else:
             files.append(path)
-    return files
+    seen, unique = set(), []
+    for f in files:
+        key = str(f.resolve()).lower()
+        if key not in seen:
+            seen.add(key)
+            unique.append(f)
+    return unique
+
+
+def output_stem(f: Path) -> str:
+    """report.pdf -> report, report.pdf.gz -> report"""
+    name = f.name
+    for ext in (".gz", ".pdf", ".zip", ".txt", ".csv"):
+        if name.lower().endswith(ext) and len(name) > len(ext):
+            name = name[: -len(ext)]
+    return name if name != f.name else f.stem
+
+
+def plan_outputs(files, out_dir=None) -> dict:
+    """Give every input its own output name, even if two inputs share a name
+    (e.g. a/report.pdf and b/report.pdf, or report.pdf and report.PDF)."""
+    used, plan = set(), {}
+    for f in files:
+        base = (Path(out_dir) if out_dir else f.parent) / (output_stem(f) + ".xlsx")
+        cand, n = base, 2
+        while str(cand).lower() in used:
+            cand = base.with_name(f"{base.stem} ({n}).xlsx")
+            n += 1
+        used.add(str(cand).lower())
+        plan[f] = cand
+    return plan
 
 
 def main(argv=None) -> int:
@@ -49,6 +80,8 @@ def main(argv=None) -> int:
     out_arg = Path(args.output).expanduser() if args.output else None
     interactive = sys.stdin is not None and sys.stdin.isatty()
 
+    import threading
+    cancel = threading.Event()
     live = sys.stdout is not None and sys.stdout.isatty() and not args.quiet
 
     def ask_password(attempt: int):
@@ -58,13 +91,12 @@ def main(argv=None) -> int:
         return getpass.getpass(prompt)
 
     failures = 0
+    if out_arg is not None and len(files) == 1 and out_arg.suffix.lower() == ".xlsx":
+        plan = {files[0]: out_arg}
+    else:
+        plan = plan_outputs(files, out_arg)
     for pdf in files:
-        if out_arg is None:
-            out = None
-        elif len(files) == 1 and out_arg.suffix.lower() == ".xlsx":
-            out = out_arg
-        else:
-            out = out_arg / (pdf.stem + ".xlsx")
+        out = plan[pdf]
 
         def progress(done, total, msg):
             if live:
@@ -73,9 +105,17 @@ def main(argv=None) -> int:
         if not args.quiet:
             print(f"{pdf.name}:")
         try:
-            report = convert(pdf, out, password=args.password, password_callback=ask_password,
-                             single_sheet=args.single_sheet, ocr=not args.no_ocr,
-                             progress=progress)
+            report = convert_supervised(pdf, out, password=args.password,
+                                        password_callback=ask_password,
+                                        single_sheet=args.single_sheet, ocr=not args.no_ocr,
+                                        progress=progress, cancel=cancel)
+        except KeyboardInterrupt:
+            cancel.set()
+            print("\nStopped. Nothing was saved for the file in progress.", file=sys.stderr)
+            return 130
+        except Cancelled:
+            print("\nStopped. Nothing was saved for the file in progress.", file=sys.stderr)
+            return 130
         except ConversionError as exc:
             failures += 1
             print(f"\n  FAILED: {exc}", file=sys.stderr)
